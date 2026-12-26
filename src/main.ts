@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   const renderer = new THREE.WebGPURenderer({ canvas, forceWebGL: url.has('webgl'), powerPreference: 'high-performance' });
   await renderer.init();
   const lost = renderer.onDeviceLost; renderer.onDeviceLost = (i) => { lost.call(renderer, i); if (i.reason !== 'destroyed') retryWithWebGL(i.message ?? 'device lost'); };
-  const app = new App(root, (url.get('engine') ?? 'auto') as EnginePref);
+  const app = new App(root, (url.get('engine') ?? 'auto') as EnginePref, url.get('solver') === 'nedo' ? 'nedo' : 'xpbd');
   const m = url.get('mode') as ModeId | null; if (m && EXPERIMENTS[m]) app.mode = m;
   const q = url.get('q');
   await app.start(renderer, canvas, (['low', 'medium', 'high', 'ultra'].includes(q ?? '') ? q : 'auto') as never,

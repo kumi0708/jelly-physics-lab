@@ -31,39 +31,40 @@ class P {
 }
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-for (const m of MODES) test(`モード ${m}: 起動して安定して動く`, async (p) => {
-  await p.open('mode=floor&q=low'); await p.page.click(`button[data-mode="${m}"]`); await p.sim(m === 'pull' ? 3.6 : 2.4);
-  const r = await p.probe(); ok(r.mode === m, 'モードが切り替わらない'); ok(await p.finite(), 'NaN'); ok(r.recoveries === 0, '復旧が発生');
+for (const sv of ['xpbd', 'nedo']) for (const m of MODES) test(`${sv === 'nedo' ? 'nedo ' : ''}モード ${m}: 起動して安定して動く`, async (p) => {
+  await p.open('mode=floor&q=low&solver=' + sv); await p.page.click(`button[data-mode="${m}"]`); await p.sim(m === 'pull' ? 3.6 : 2.4);
+  const r = await p.probe(); ok(r.mode === m, 'モードが切り替わらない'); ok((r.engine === 'nedo') === (sv === 'nedo'), 'ソルバーが違う: ' + r.engine); ok(await p.finite(), 'NaN'); ok(r.recoveries === 0, '復旧が発生');
   r.metrics.forEach((k, i) => ok(k.volume > 85 && k.volume < 115, `体積維持率 ${i}: ${k.volume}`));
 });
 
-for (const en of ['cpu', 'gpu']) {
+for (const en of ['cpu', 'gpu', 'nedo']) {
+  const eq = en === 'nedo' ? 'solver=nedo' : 'engine=' + en, kind = en === 'cpu' ? 'cpu-worker' : en;
   test(`${en}: 片方だけつかめる / もう片方は動かない`, async (p) => {
-    await p.open(`mode=floor&q=low&engine=${en}`); await p.sim(1.2); const e = (await p.probe()).engine; ok(en === 'gpu' ? e === 'gpu' : e === 'cpu-worker', '計算装置が違う: ' + e);
+    await p.open(`mode=floor&q=low&${eq}`); await p.sim(1.2); const e = (await p.probe()).engine; ok(e === kind, '計算装置が違う: ' + e);
     const a = await p.com(0), b = await p.com(1); await p.grab(0, -40, -120);
     const a1 = await p.com(0), b1 = await p.com(1); ok(a1[1] > a[1] + 0.12, `左が持ち上がらない ${a1[1] - a[1]}`); ok(dist(b, b1) < 0.02, '右まで動いた');
     await p.page.mouse.up(); await p.sim(1.6); ok((await p.com(0))[1] < a[1] + 0.12, '離しても落ちない'); ok(await p.finite(), 'NaN');
   });
   test(`${en}: 同時につかむ`, async (p) => {
-    await p.open(`mode=floor&q=low&engine=${en}`); await p.sim(1); await p.click('同時につかむ');
+    await p.open(`mode=floor&q=low&${eq}`); await p.sim(1); await p.click('同時につかむ');
     const a = await p.com(0), b = await p.com(1); await p.grab(0, 0, -120); const a1 = await p.com(0), b1 = await p.com(1);
     ok(a1[1] > a[1] + 0.1 && b1[1] > b[1] + 0.1, `片方しか上がらない ${a1[1] - a[1]} ${b1[1] - b[1]}`); await p.page.mouse.up();
   });
   test(`${en}: クリックで押し込める`, async (p) => {
-    await p.open(`mode=floor&q=low&engine=${en}`); await p.sim(1.6); const [x, y] = await p.at(1);
+    await p.open(`mode=floor&q=low&${eq}`); await p.sim(1.6); const [x, y] = await p.at(1);
     await p.page.evaluate(() => { window.__pk = [0, 0]; const id = setInterval(() => window.__lab.probe().metrics.forEach((m, i) => { window.__pk[i] = Math.max(window.__pk[i], m.speed); }), 8); setTimeout(() => clearInterval(id), 3000); });
     await p.page.mouse.click(x, y); await p.sim(0.7); const k = await p.page.evaluate(() => window.__pk); ok(k[1] > 0.05, `右が反応しない ${k}`); ok(k[0] < k[1] * 0.5, `左まで反応 ${k}`);
   });
   test(`${en}: 布の取り付け・引っ張り・取り外し`, async (p) => {
-    await p.open(`mode=cloth&q=low&engine=${en}`); await p.sim(2.5); const a = await p.com(0), b = await p.com(1);
+    await p.open(`mode=cloth&q=low&${eq}`); await p.sim(2.5); const a = await p.com(0), b = await p.com(1);
     const top = () => p.page.evaluate(() => { const w = window.__lab.engine.world, c = w.cloth; let m = -9; for (let i = 0; i < c.count; i++) m = Math.max(m, w.x[(w.clothOffset + i) * 3 + 1]); return m; });
     const t0 = await top(); ok(t0 > 0.4 && t0 < 1.2, `布がゼリーに載っていない ${t0}`);
     await p.grab(2, 160, -40, 0.7); const moved = Math.max(dist(a, await p.com(0)), dist(b, await p.com(1))); ok(moved > 0.01, `布を引いてもゼリーが動かない ${moved}`);
-    await p.page.mouse.up(); await p.click('布'); await p.sim(1.8); ok(!(await p.probe()).cloth, '布が外れない');
+    await p.page.mouse.up(); await p.click('布'); await p.sim(2.4); /* 持ち上げに 1.7 秒 + GPU 読み戻しの遅れ */ ok(!(await p.probe()).cloth, '布が外れない');
     await p.click('布'); await p.sim(1.5); ok((await p.probe()).cloth, '布が戻らない'); ok(await p.finite(), 'NaN');
   });
   test(`${en}: 極端な値でも発散しない`, async (p) => {
-    await p.open(`mode=collide&q=low&engine=${en}`);
+    await p.open(`mode=collide&q=low&${eq}`);
     const lab = { 硬さ: [0, 100], 弾性: [100, 0], 粘性: [0, 100], 質量: [0.3, 3], サイズ: [0.7, 1.3], 減衰率: [0, 100], 摩擦係数: [0, 1.5], 反発係数: [1, 0], 塑性変形率: [0, 100] };
     for (const [k, v] of Object.entries(lab)) { await p.slide('.ja', k, v[0]); await p.slide('.jb', k, v[1]); }
     await p.slide('.common', '重力', 100); await p.sim(1); for (const m of ['cloth', 'compress', 'net']) { await p.page.click(`button[data-mode="${m}"]`); await p.sim(1); }
@@ -100,7 +101,7 @@ test('技術可視化の全レイヤー', async (p) => {
   for (let i = 0; i < n; i++) await b.nth(i).click(); await p.sim(0.5); for (let i = 0; i < n; i++) await b.nth(i).click(); ok(await p.finite(), 'NaN');
 });
 test('録画ファイルを保存できる', async (p) => {
-  await p.open('mode=floor&q=low'); const d = p.page.waitForEvent('download', { timeout: 8000 }); await p.click('録画'); await p.page.waitForTimeout(900); await p.click('録画'); ok(/\.(mp4|webm)$/.test((await d).suggestedFilename()), 'ファイル名');
+  await p.open('mode=floor&q=low'); const d = p.page.waitForEvent('download', { timeout: 15000 }); d.catch(() => {}); /* 先に別の失敗が起きても、全体を落とさない */ await p.click('録画'); await p.page.waitForTimeout(900); await p.click('録画'); ok(/\.(mp4|webm)$/.test((await d).suggestedFilename()), 'ファイル名');
 });
 test('スマホ: 1 本指でつかむ・タップで押す・2 本指で視点', async (p) => {
   await p.open('mode=floor'); await p.sim(1.2); const c = await p.page.context().newCDPSession(p.page), T = (type, pts) => c.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
@@ -125,9 +126,32 @@ test('起動画面は最初の絵が出るまで消えない', async (p) => {
   await p.open('mode=floor&q=low'); const g = await p.page.evaluate(() => window.__gone); ok(g > 0, `描画前に消えた ${g}`);
 });
 test('計算装置を実行中に切り替えられる', async (p) => {
-  await p.open('mode=cloth&q=low'); await p.sim(0.5); await p.click('共通設定'); const g = p.page.locator('[aria-label="物理の計算装置"]');
+  await p.open('mode=cloth&q=low'); await p.sim(0.5); await p.click('共通設定'); const g = p.page.locator('[aria-label="XPBD の計算装置"]');
   for (const [k, e] of [['gpu', 'gpu'], ['cpu', 'cpu-worker'], ['gpu', 'gpu']]) { await g.locator(`[data-v=${k}]`).click(); await p.page.waitForFunction((x) => window.__lab.probe().engine === x, e, { timeout: 5000 }); await p.sim(0.6); ok(await p.finite(), 'NaN'); }
 });
+test('XPBD と NeDO を画面のトグルで切り替えられる', async (p) => {
+  await p.open('mode=cloth&q=low'); await p.sim(0.5); await p.click('共通設定'); const g = p.page.locator('[aria-label="物理の解き方"]');
+  for (const [k, e, label] of [['nedo', 'nedo', /NeDO/], ['xpbd', 'cpu-worker', /CPU物理/], ['nedo', 'nedo', /NeDO/]]) {
+    await g.locator(`[data-v=${k}]`).click(); await p.page.waitForFunction((x) => window.__lab.probe().engine === x, e, { timeout: 15000 }); await p.sim(0.8); ok(await p.finite(), 'NaN');
+    const t = await p.page.locator('.status').innerText(); ok(label.test(t), '表示が違う: ' + t);
+  }
+  // 準備が終わる前に続けて押しても、最後に選んだ方で動く
+  await g.locator('[data-v=xpbd]').click(); await g.locator('[data-v=nedo]').click(); await g.locator('[data-v=xpbd]').click(); await p.page.waitForFunction(() => window.__lab.probe().engine === 'cpu-worker', null, { timeout: 15000 }); await p.sim(0.5); ok((await p.probe()).engine === 'cpu-worker' && await p.finite(), '続けて押すと食い違う');
+});
+test('NeDO: 品質 Auto では low で動き、XPBD に戻すと元の品質に戻る', async (p) => {
+  await p.open('mode=floor&q=auto&solver=nedo'); await p.sim(0.5); ok((await p.probe()).quality === 'low', 'low で始まらない'); await p.click('共通設定'); const g = p.page.locator('[aria-label="物理の解き方"]');
+  const q = []; for (const [k, e] of [['xpbd', 'cpu-worker'], ['nedo', 'nedo']]) { await g.locator(`[data-v=${k}]`).click(); await p.page.waitForFunction((x) => window.__lab.probe().engine === x, e, { timeout: 15000 }); q.push((await p.probe()).quality); await p.sim(0.4); }
+  ok(q[0] === 'high' && q[1] === 'low', '品質 ' + q);
+});
+test('NeDO: WebGPU なしでは XPBD のまま動き、理由を表示する', async (p) => {
+  await p.page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined })); await p.open('mode=floor&q=low'); await p.click('共通設定');
+  const g = p.page.locator('[aria-label="物理の解き方"]'); await g.locator('[data-v=nedo]').click(); await p.page.getByText('NeDO には WebGPU が必要です').waitFor({ timeout: 5000 }); await p.sim(0.5);
+  const r = await p.probe(), t = await p.page.locator('.status').innerText(); ok(r.engine === 'cpu-worker' && !/NeDO/.test(t), `${r.engine} ${t}`); ok(await g.locator('[data-v=xpbd]').getAttribute('aria-pressed') !== 'false', 'トグルが XPBD に戻らない');
+});
+test('NeDO: 重みを取得できないときは XPBD で動き続ける', async (p) => {
+  await p.page.route('**/nedo/weights.bin', (r) => r.abort()); await p.open('mode=floor&q=low&solver=nedo'); await p.sim(0.5);
+  const r = await p.probe(), t = await p.page.locator('.status').innerText(); ok(r.engine === 'cpu-worker' && !/NeDO/.test(t), `${r.engine} ${t}`);
+}, { allow: /NeDO を開始できない|ERR_FAILED/ });
 test('モード・品質を切り替え続けてもメモリが増え続けない', async (p) => {
   await p.open('mode=floor&q=low'); const c = await p.page.context().newCDPSession(p.page);
   const round = async (k) => { for (const m of MODES) { await p.page.evaluate((x) => window.__lab.setMode(x), m); await p.page.waitForTimeout(90); } await p.page.evaluate((q) => window.__lab.setQuality(q), k % 2 ? 'medium' : 'low'); await p.page.waitForTimeout(150); };
@@ -137,7 +161,10 @@ test('モード・品質を切り替え続けてもメモリが増え続けな�
   ok(b.mb < a.mb * 1.25 + 3 && b.geo <= a.geo + 3 && b.tex <= a.tex + 3, 'メモリが増えている: ' + p.note);
 });
 
-const list = cases.filter((c) => !only.length || only.some((o) => c.name.includes(o))), par = Number(process.env.PAR ?? 4), queue = [...list];
+// SHARD=1/2 のように書くと、全体を等分した一部だけを実行する
+const [sk, sn] = (process.env.SHARD ?? '1/1').split('/').map(Number);
+const list = cases.filter((c) => !only.length || only.some((o) => c.name.includes(o))).filter((_, i) => i % sn === sk - 1), par = Number(process.env.PAR ?? 4), queue = [...list];
+if (process.env.LIST) { console.log(list.map((c) => c.name).join('\n')); process.exit(0); }
 const br = await launch(); let fail = 0; const t0 = Date.now();
 await Promise.all(Array.from({ length: par }, async () => {
   for (let c; (c = queue.shift()); ) {

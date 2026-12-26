@@ -1,0 +1,11 @@
+weights.bin は Neural Deformable Optimizer (NeDO) の公式リポジトリに含まれる学習済みの重みです。
+  出典      https://github.com/zhojyu/nedo (commit c9134bf, checkpoints/2026-12-05.pt)
+  論文      Zhou, Zhou, Cao, Macklin, Chen, "Neural Deformable Optimizer", arXiv:2612.31513
+  ライセンス Apache License 2.0 (同じフォルダの LICENSE)
+変更点: PyTorch の .pt から float32 の数値列へ並べ替えただけで、値は変えていません (scripts/nedo-weights.py)。
+実行時に端末が対応していれば半精度 (f16) に丸めて使います。
+推論と物理のコード (src/nedo, src/engine/nedo.ts, src/gpu/nedo.wgsl) は、公式の Python 実装をもとに TypeScript と WGSL で書き直したものです。
+
+weights.bin contains the pretrained weights published in the official NeDO repository (see above), under the Apache License 2.0.
+Changes: re-laid out from a PyTorch .pt file to a flat float32 array. The values are unchanged. They are rounded to f16 at run time where supported.
+The inference and physics code was rewritten in TypeScript and WGSL from the official Python implementation.

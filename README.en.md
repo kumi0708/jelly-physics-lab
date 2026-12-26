@@ -2,7 +2,7 @@
 
 [日本語](README.md) | English
 
-Two jellies, each with its own stiffness and weight. Drop them, hang them, press them, shake them or throw a cloth over them, always under the same conditions. It is an XPBD soft-body lab that runs entirely in the browser. (The interface is in Japanese.)
+Two jellies, each with its own stiffness and weight. Drop them, hang them, press them, shake them or throw a cloth over them, always under the same conditions. It is a soft-body lab that runs entirely in the browser, and you can switch the solver between XPBD and NeDO, a pretrained neural solver. (The interface is in Japanese.)
 
 **Demo: https://kumi0708.github.io/jelly-physics-lab/**
 
@@ -60,12 +60,14 @@ The "技術可視化" panel overlays the physics mesh, tetrahedra, particles, co
 
 ```mermaid
 flowchart LR
-  UI[Input and UI] -->|commands| E{Physics backend}
+  UI[Input and UI] -->|commands| E{Solver and backend}
   E -->|default| W[Web Worker<br>TypeScript XPBD]
   E -->|opt-in| G[WebGPU Compute<br>WGSL XPBD]
+  E -->|opt-in| D[WebGPU Compute<br>pretrained NeDO]
   E -->|no Worker| M[Main thread]
   W --> S[Particle positions and velocities]
   G --> S
+  D --> S
   M --> S
   S --> R[Three.js WebGPURenderer + TSL<br>WebGPU / WebGL 2]
   S --> X[Metrics, graphs, overlays]
@@ -125,7 +127,31 @@ Each correction goes to **both** the cloth particle and the jelly surface points
 - Contacts and shape matching add corrections through fixed-point `atomicAdd`, then apply them.
 - Results are read back asynchronously, so rendering never waits.
 
-To use it, open 共通設定 → 物理の計算装置 → GPU, or add `?engine=gpu` to the URL. The status line shows the backend that is really running. It never says "GPU物理" when physics is on the CPU.
+To use it, open 共通設定 → XPBD の計算装置 → GPU, or add `?engine=gpu` to the URL. The status line shows the backend that is really running. It never says "GPU物理" when physics is on the CPU.
+
+### NeDO (pretrained neural solver)
+
+Open 共通設定 → 物理の解き方 → NeDO, or add `?solver=nedo` to the URL, to solve with the [Neural Deformable Optimizer](https://github.com/zhojyu/nedo) ([paper](https://arxiv.org/abs/2612.31513)). It **requires WebGPU**. Without it, the app says so and stays on XPBD.
+
+NeDO does not predict motion directly. It treats one implicit Euler step as an energy minimization, feeds the gradient to a small graph neural network (about 110k parameters), and gets back which way to move and how far. It is a **learned iterative optimizer**.
+
+```mermaid
+flowchart LR
+  A[Predict positions from inertia] --> B[Gradient: elasticity, cloth, viscosity, contact, friction]
+  B --> C[NeDO network<br>gradient and history → update and step size]
+  C -->|8 iterations| B
+  C --> D[Fix remaining penetration, update velocity]
+  D -->|2 steps per 1/60 s| A
+```
+
+The weights are the officially published ones, with their values unchanged. A test checks that inference matches the official PyTorch code to within 1e-4 relative error (CPU reference version, single precision). At run time, devices that support it use half precision. Differences from the official implementation:
+
+- The PyTorch / CUDA code was rewritten in TypeScript and WGSL.
+- The jelly uses the same Stable Neo-Hookean solid as the official code. Cloth springs, viscosity, strain hardening and plasticity were added here, and the weights were not retrained for them.
+- The official penetration-prevention step (DAT) was not ported. The contact correction from the XPBD solver is used instead.
+- Stiffness values were tuned so that sag and stretch come close to the XPBD version.
+
+In 技術可視化, the "Solver" row shows how far the gradient dropped over the 8 iterations, for each jelly.
 
 ### Rendering
 
@@ -151,6 +177,16 @@ CPU against GPU (1920×1080, 60 Hz):
 
 At this scale **the GPU version is slower**. There are only a few thousand particles, and solving the colored constraints in order takes many small dispatches, whose overhead dominates. Physics also competes with rendering for the GPU. `Auto` therefore picks the CPU version.
 
+NeDO (1920×1080, 60 Hz). Below 100% of real time, the simulation plays in slow motion. These are provisional numbers, taken while other heavy work was running:
+
+| Quality | Physics (floor / cloth) | Rendering (floor / cloth) | Real-time ratio (floor / cloth) |
+|---|---|---|---|
+| Low | 5.7 / 10.1 ms | 60 / 60 FPS | 100 / 100% |
+| Medium | 7.9 / 24.9 ms | 60 / 21 FPS | 100 / 53% |
+| High | 16.7 / 35.1 ms | 30 / 15 FPS | 72 / 36% |
+
+At the scale of this app, XPBD is faster. With quality set to `Auto`, NeDO runs at Low.
+
 ## Requirements
 
 - A browser with WebGPU is recommended. Without it, or if WebGPU draws nothing, the app switches to WebGL 2 with CPU physics.
@@ -166,27 +202,34 @@ Node.js 22 or later is required.
 npm install
 npm run dev        # development server
 npm run build      # type check and production build (dist/)
-npm test           # 66 physics tests
+npm test           # 69 physics tests
 ```
 
 The browser tests need Playwright's Chromium (`npx playwright install chromium`). Run them while the development server is up.
 
 ```bash
-npm run test:e2e              # 33 checks: input, all modes, phone, no WebGPU, memory
+npm run test:e2e              # 53 checks: input, all modes, phone, no WebGPU, memory
 node scripts/compare.mjs medium 3 floor cloth   # compare CPU and GPU results
-node scripts/bench.mjs cpu high floor,cloth     # benchmark
+node scripts/solvers.mjs all 2.5                # compare XPBD and NeDO in the same experiments
+node scripts/bench.mjs cpu high floor,cloth     # benchmark (cpu / gpu / nedo)
 node scripts/webkit.mjs /tmp/wk "" webgl          # first-visit startup time in WebKit, the engine used on iOS
 ```
 
-URL options: `?mode=cloth&q=high&engine=gpu`, and `?webgl` to force WebGL 2.
+URL options: `?mode=cloth&q=high&engine=gpu`, `?solver=nedo` for NeDO, and `?webgl` to force WebGL 2.
 
 ## Known limitations
 
 - Material values are visual approximations. Do not use them for food testing or engineering.
 - GPU physics reads positions back before drawing. Rendering directly from GPU buffers, which would pay off at large particle counts, is not implemented.
+- NeDO uses implicit Euler with larger steps, so wobbles and swings die out sooner than with XPBD. It stops after 8 iterations, which leaves some error, for example in cloth contact. Very soft, highly plastic materials stretch further than with XPBD.
+- The physics accuracy setting applies to XPBD only. It does not change NeDO's iteration count.
 - The jelly cannot be cut. If you pull extremely hard, the grab gives way instead.
 - A very fast cloth can partly pass through a jelly.
 - Cloth layers can overlap slightly inside tight folds.
 - Refraction uses on-screen data, so objects outside the view do not appear in it.
 - Phones were tested in the iOS 27 simulator (Safari, WebGL 2) and by emulating screen size and touch. Speed on a real phone has not been measured.
 - The first visit takes from a few seconds to over ten seconds while the device compiles shaders. Later visits are faster.
+
+## Third-party work
+
+- Pretrained weights from [NeDO](https://github.com/zhojyu/nedo) (Zhou et al., Apache License 2.0). See [`public/nedo/NOTICE.txt`](public/nedo/NOTICE.txt) for the source and changes, and [`public/nedo/LICENSE`](public/nedo/LICENSE) for the license.

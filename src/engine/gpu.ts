@@ -20,19 +20,26 @@ const USES: Record<string, number[]> = {
 /** R (範囲とフレーム番号) を参照するパイプライン */
 const RANGED = new Set(['integrate', 'attachments', 'distances', 'volumes', 'shapes', 'solids', 'bodyPass']);
 
+/** 計算の投入: 名前, 要素数, 範囲表の行, サブステップ, ワークグループの大きさ */
+export type Run = (name: string, items: number, row?: number, s?: number, size?: number) => void;
+
 interface Slot { buf: GPUBuffer; size: number }
 
-export async function createGpuPipelines(device: GPUDevice): Promise<Map<string, GPUComputePipeline>> {
+/** 追加のシェーダー (NeDO) を足すときの指定 */
+export interface GpuExtra { enable: string; code: string; uses: Record<string, number[]>; ranged: string[]; readonly: number[]; uniform: number[]; optional?: string[] }
+
+export async function createGpuPipelines(device: GPUDevice, extra?: GpuExtra): Promise<Map<string, GPUComputePipeline>> {
+  const uses = { ...USES, ...extra?.uses }, ranged = new Set([...RANGED, ...(extra?.ranged ?? [])]), uniform = [0, ...(extra?.uniform ?? [])], ro = [4, 7, 13, 14, 16, 18, ...(extra?.readonly ?? [])];
   if (device.limits.maxStorageBuffersPerShaderStage < 8) throw new Error('ストレージバッファの上限が不足しています');
-  const module = device.createShaderModule({ code: WGSL, label: 'jelly-xpbd' });
+  const module = device.createShaderModule({ code: (extra?.enable ?? '') + WGSL + (extra?.code ?? ''), label: extra ? 'jelly-nedo' : 'jelly-xpbd' });
   const info = await module.getCompilationInfo();
   const err = info.messages.filter((m) => m.type === 'error').map((m) => `${m.lineNum}: ${m.message}`);
   if (err.length) throw new Error(err.join('\n'));
-  const names = Object.keys(USES);
+  const names = Object.keys(uses).filter((n) => !extra?.optional?.includes(n));
   const made = await Promise.all(names.map((entryPoint) => {
-    const buf = (b: number): GPUBindGroupLayoutEntry => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: b === 0 ? 'uniform' : [4, 7, 13, 14, 16, 18].includes(b) ? 'read-only-storage' : 'storage' } });
-    const g0 = device.createBindGroupLayout({ entries: USES[entryPoint].map(buf) });
-    const g1 = device.createBindGroupLayout({ entries: RANGED.has(entryPoint) ? [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true } }] : [] });
+    const buf = (b: number): GPUBindGroupLayoutEntry => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: uniform.includes(b) ? 'uniform' : ro.includes(b) ? 'read-only-storage' : 'storage' } });
+    const g0 = device.createBindGroupLayout({ entries: uses[entryPoint].map(buf) });
+    const g1 = device.createBindGroupLayout({ entries: ranged.has(entryPoint) ? [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true } }] : [] });
     return device.createComputePipelineAsync({ label: entryPoint, layout: device.createPipelineLayout({ bindGroupLayouts: [g0, g1] }), compute: { module, entryPoint } });
   }));
   return new Map(names.map((n, i) => [n, made[i]]));
@@ -44,19 +51,21 @@ export async function createGpuPipelines(device: GPUDevice): Promise<Map<string,
  * 治具の運動と命令の解釈は CPU 側の World (sim) を共用する。
  */
 export class GpuEngine implements Engine {
-  readonly kind = 'gpu';
-  readonly label = 'WebGPU Compute XPBD (WGSL)';
+  readonly kind: 'gpu' | 'nedo' = 'gpu';
+  readonly label: string = 'WebGPU Compute XPBD (WGSL)';
+  protected uses: Record<string, number[]> = USES;
+  protected ranged = RANGED;
   world!: World;
   hits = new Float32Array(7);
   physMs = 0; contactCount = 0; recoveries = 0;
-  private sim!: World;
+  protected sim!: World;
   private cfg!: WorldConfig;
   private clock = new StepClock();
   private bufs: GPUBuffer[] = [];
   private groups = new Map<string, GPUBindGroup>();
   private rangeGroups = new Map<string, GPUBindGroup>();
   private params!: GPUBuffer; private framesBuf!: GPUBuffer; private rangeBuf!: GPUBuffer; private impulse!: GPUBuffer; private attachBuf!: GPUBuffer; private restBuf!: GPUBuffer;
-  private pos!: GPUBuffer; private vel!: GPUBuffer; private prev!: GPUBuffer; private stats!: GPUBuffer;
+  protected pos!: GPUBuffer; private vel!: GPUBuffer; private prev!: GPUBuffer; private stats!: GPUBuffer;
   private free: Slot[] = [];
   private inflight = 0;
   private pending = 0;
@@ -69,7 +78,8 @@ export class GpuEngine implements Engine {
   private query: { set: GPUQuerySet; res: GPUBuffer } | null = null;
   private lost = false;
 
-  constructor(private device: GPUDevice, private pipes: Map<string, GPUComputePipeline>, cfg: WorldConfig, private onFail: (why: string) => void) {
+  constructor(protected device: GPUDevice, private pipes: Map<string, GPUComputePipeline>, cfg: WorldConfig, private onFail: (why: string) => void, setup?: (e: GpuEngine) => void) {
+    setup?.(this);
     this.align = device.limits.minUniformBufferOffsetAlignment;
     if (device.features.has('timestamp-query')) {
       this.query = { set: device.createQuerySet({ type: 'timestamp', count: 2 }), res: device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) };
@@ -78,7 +88,12 @@ export class GpuEngine implements Engine {
     this.reset(cfg);
   }
 
-  private make(size: number, usage: number, data?: ArrayBufferView): GPUBuffer {
+  /** 派生クラスが刻み幅などを差し替える */
+  protected tune(cfg: WorldConfig): WorldConfig { return cfg; }
+  /** 派生クラスが使うバッファを足す。[番号 → バッファ] に書き込む */
+  protected extend(_at: Record<number, GPUBuffer>): void {}
+
+  protected make(size: number, usage: number, data?: ArrayBufferView): GPUBuffer {
     const b = this.device.createBuffer({ size: Math.max(16, Math.ceil(size / 4) * 4), usage: usage | GPUBufferUsage.COPY_DST });
     if (data) this.device.queue.writeBuffer(b, 0, data.buffer as ArrayBuffer, data.byteOffset, data.byteLength);
     this.bufs.push(b); return b;
@@ -88,7 +103,7 @@ export class GpuEngine implements Engine {
     this.cfg = structuredClone(cfg);
     this.gen++; this.pending = 0; this.clock.acc = 0; this.ready = null; this.inflight = 0; this.hits.fill(0);
     this.bufs.forEach((b) => b.destroy()); this.bufs = []; this.free = []; this.groups.clear(); this.rangeGroups.clear();
-    this.world = new World(cfg); this.sim = new World(cfg);
+    const c = this.tune(cfg); this.world = new World(c); this.sim = new World(c);
     this.upload();
   }
 
@@ -128,14 +143,15 @@ export class GpuEngine implements Engine {
     this.framesBuf = this.make(MAX_SUB * w.frames.length * FRAME_F32 * 4, S); this.frameData = new Float32Array(MAX_SUB * w.frames.length * FRAME_F32);
 
     const at: Record<number, GPUBuffer> = { 0: this.params, 1: this.pos, 2: this.prev, 3: this.vel, 4: this.restBuf, 5: nrm, 6: edges, 7: tets, 8: members, 9: clusters, 10: acc, 11: heads, 12: next, 13: this.framesBuf, 14: this.attachBuf, 15: this.stats, 16: tris, 17: bstate, 18: this.impulse };
-    for (const [name, p] of this.pipes) this.groups.set(name, this.device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: USES[name].map((b) => ({ binding: b, resource: { buffer: at[b] } })) }));
+    this.extend(at);
+    for (const [name, p] of this.pipes) this.groups.set(name, this.device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: this.uses[name].map((b) => ({ binding: b, resource: { buffer: at[b] } })) }));
 
     // 範囲表: 1 サブステップで使う範囲 × 最大サブステップ数
     this.plan = this.buildPlan(all.length);
-    const rows = this.plan.length + (this.clothPlan.length) + 4;
+    const rows = this.plan.length + this.clothPlan.length + 6;
     this.rangeData = new ArrayBuffer(rows * MAX_SUB * this.align);
     this.rangeBuf = this.make(this.rangeData.byteLength, GPUBufferUsage.UNIFORM);
-    for (const name of RANGED) this.rangeGroups.set(name, this.device.createBindGroup({ layout: this.pipes.get(name)!.getBindGroupLayout(1), entries: [{ binding: 0, resource: { buffer: this.rangeBuf, size: 16 } }] }));
+    for (const name of this.ranged) this.rangeGroups.set(name, this.device.createBindGroup({ layout: this.pipes.get(name)!.getBindGroupLayout(1), entries: [{ binding: 0, resource: { buffer: this.rangeBuf, size: 16 } }] }));
     const bytes = n * 32 + 96 + 16;
     for (let i = 0; i < IN_FLIGHT; i++) this.free.push({ buf: this.make(bytes, GPUBufferUsage.MAP_READ), size: bytes });
     this.seen = { attach: -1, mats: -1, cloth: w.rev.cloth };
@@ -160,6 +176,10 @@ export class GpuEngine implements Engine {
     return a;
   }
 
+  /** 剛体減衰と衝突則を何ステップごとに行うか */
+  protected passEvery = BROAD_EVERY;
+  /** 材質が変わったときに呼ばれる */
+  protected onMaterials(): void {}
   private writeParams(): void {
     const w = this.sim, b = new ArrayBuffer(4 * 12 + 16 * 20), f = new Float32Array(b), u = new Uint32Array(b), c = w.common;
     f[0] = w.h; f[1] = -G_UNIT * c.gravity; u[2] = w.n; u[3] = w.clothOffset; u[4] = w.ropeOffset; u[5] = w.clothActive ? 1 : 0; u[6] = w.frames.length; u[7] = (w.bodies[0].surfTris.length + w.bodies[1].surfTris.length) / 3;
@@ -167,7 +187,7 @@ export class GpuEngine implements Engine {
     const cl = w.cloth, sp = cl ? 2.1 * Math.max(cl.spec.width / (cl.nx - 1), cl.spec.depth / (cl.nz - 1)) : 0;
     f.set([c.clothFriction, cl?.thickness ?? 0, cl?.selfDist ?? 0, sp * sp], 12);
     w.mats.forEach((m, i) => f.set([m.alpha, m.tau, m.scale, m.plasticRate, m.yield, 0, 0, 0], 16 + i * 8));
-    w.bodies.forEach((q, i) => f.set([q.smAlpha, q.bulkInv, q.size, q.rigidDamp, w.jelly[i].friction, w.jelly[i].restitution, w.jelly[i].mass, Math.max(0.21, q.topo.spacing * 1.9) * Math.max(0.85, q.size), q.offset, q.count, q.topo.spacing, 0], 64 + i * 12));
+    w.bodies.forEach((q, i) => f.set([q.smAlpha, q.bulkInv, q.size, q.rigidDamp, w.jelly[i].friction, w.jelly[i].restitution, w.jelly[i].mass, Math.max(0.21, q.topo.spacing * 1.9) * Math.max(0.85, q.size), q.offset, q.count, q.topo.spacing, this.passEvery], 64 + i * 12));
     this.device.queue.writeBuffer(this.params, 0, b);
   }
 
@@ -182,7 +202,8 @@ export class GpuEngine implements Engine {
     });
   }
 
-  apply(cmd: Command): void {
+  apply(c: Command): void {
+    const cmd = c.type === 'common' ? { ...c, params: this.tune({ ...this.cfg, common: c.params }).common } : c;
     if (cmd.type === 'jelly' || cmd.type === 'common' || cmd.type === 'exp') this.world.apply(cmd);
     // sim.v は「次のバッチで足す速度」として使う。0 から始めて命令が足した分だけを送る
     this.sim.apply(cmd);
@@ -215,7 +236,7 @@ export class GpuEngine implements Engine {
       const a = new Float32Array(w.n * 4); for (let i = 0; i < w.n; i++) a.set(w.v.subarray(i * 3, i * 3 + 3), i * 4);
       q.writeBuffer(this.impulse, 0, a); w.v.fill(0);
     }
-    if (w.rev.mats !== this.seen.mats) { this.seen.mats = w.rev.mats; q.writeBuffer(this.restBuf, 0, this.restData() as Float32Array<ArrayBuffer>); }
+    if (w.rev.mats !== this.seen.mats) { this.seen.mats = w.rev.mats; q.writeBuffer(this.restBuf, 0, this.restData() as Float32Array<ArrayBuffer>); this.onMaterials(); }
     if (w.rev.attach !== this.seen.attach) {
       this.seen.attach = w.rev.attach;
       const b = new ArrayBuffer(w.attCount * 32), f = new Float32Array(b), i = new Int32Array(b);
@@ -225,8 +246,8 @@ export class GpuEngine implements Engine {
     this.writeParams();
 
     // 範囲表: 同じ範囲でもサブステップごとに参照するフレームが違う
-    const rows = [...this.plan, ...this.clothPlan], base = rows.length, per = base + 4, u = new Uint32Array(this.rangeData), fl = new Float32Array(this.rangeData), st = this.align / 4;
-    const extra = [{ first: 0, count: w.attCount }, { first: 0, count: this.nClusters }, { first: 0, count: w.n }, { first: 0, count: 0 }];
+    const rows = [...this.plan, ...this.clothPlan], base = rows.length, per = base + 6, u = new Uint32Array(this.rangeData), fl = new Float32Array(this.rangeData), st = this.align / 4;
+    const extra = [{ first: 0, count: w.attCount }, { first: 0, count: this.nClusters }, { first: 0, count: w.n }, { first: 0, count: 0 }, { first: 0, count: 1 }, { first: 0, count: 2 }];
     for (let s = 0; s < n; s++) for (let r = 0; r < per; r++) {
       const e = r < base ? rows[r] : extra[r - base], o = (s * per + r) * st;
       u[o] = e.first; u[o + 1] = e.count; u[o + 2] = s * NF; fl[o + 3] = w.t - (n - 1 - s) * w.h;
@@ -241,22 +262,10 @@ export class GpuEngine implements Engine {
       if (row >= 0) pass.setBindGroup(1, this.rangeGroups.get(name)!, [(s * per + row) * this.align]);
       pass.dispatchWorkgroups(Math.ceil(items / size));
     };
-    const N = w.n, NJ = w.clothOffset, NC = w.ropeOffset, sub0 = w.sub - n, dynamic = w.frames.some((f) => f.dyn >= 0), iters = active ? w.clothIters : 0;
+    const N = w.n, sub0 = w.sub - n, dynamic = w.frames.some((f) => f.dyn >= 0);
     for (let s = 0; s < n; s++) {
-      if (kick.includes(s) && s === kick[0]) run('addImpulse', N);
-      if ((sub0 + s) % BROAD_EVERY === 0) { run('triNormals', this.triCount()); run('finishNormals', NJ); run('clearGrid', 8192); run('insertGrid', NC); }
-      run('integrate', N, base + 2, s);
-      run('attachments', w.attCount, base, s);
-      if (dynamic) run('applyAcc', N);
-      this.plan.forEach((r, k) => { if (r.pipe === 'distances') run(r.pipe, r.count, k, s); });
-      for (let k = 0; k < iters; k++) this.clothPlan.forEach((r, j) => run(r.pipe, r.count, this.plan.length + j, s));
-      this.plan.forEach((r, k) => { if (r.pipe === 'volumes') run(r.pipe, r.count, k, s); });
-      run('shapes', this.nClusters, base + 1, s, 1); run('applyShapes', NJ);
-      run('points', active ? NC : NJ); run('selfPairs', active ? NC : NJ); run('applyAcc', N);
-      run('solids', N, base + 2, s);
-      if (dynamic) run('applyAcc', N);
-      run('finish', N);
-      if ((sub0 + s + 1) % BROAD_EVERY === 0) run('bodyPass', 1, base + 3, s, 1);
+      if (s === kick[0]) run('addImpulse', N);
+      this.record(run, s, sub0 + s, base, active, dynamic);
     }
     pass.end();
 
@@ -268,24 +277,46 @@ export class GpuEngine implements Engine {
     const snap = { t: w.t, sub: w.sub, active: w.clothActive, lift: w.clothLift };
     slot.buf.mapAsync(GPUMapMode.READ).then(() => {
       if (gen !== this.gen) return;
-      const src = slot.buf.getMappedRange(), data = new Float32Array(src.slice(0, N * 32)), hits = new Int32Array(src.slice(N * 32, N * 32 + 32));
+      const src = slot.buf.getMappedRange(), data = new Float32Array(src.slice(0, N * 32)), hits = new Int32Array(src.slice(N * 32, N * 32 + 32)), src0 = src.slice(N * 32 + 80, N * 32 + 96);
       let ms = performance.now() - t0;
       if (this.query) { const ts = new BigInt64Array(src.slice(N * 32 + 96, N * 32 + 112)); const g = Number(ts[1] - ts[0]) / 1e6; if (g > 0 && g < 1000) ms = g; }
       slot.buf.unmap(); this.inflight--; this.free.push(slot);
       this.physMs += ((ms / n) * (1 / 60 / w.h) - this.physMs) * 0.1;
+      this.onStats(new Float32Array(src0));
       let sum = 0; for (let i = 0; i < 7; i++) { this.hits[i] = hits[i] / n; if (i) sum += this.hits[i]; }
       this.contactCount = Math.round(sum + this.hits[0]);
       this.ready = { x: data, f: frames, ...snap };
     }).catch((e) => { if (gen === this.gen && !this.lost) this.onFail(String(e)); });
   }
+  /** 1 サブステップぶんの計算を並べる。base は範囲表の追加行 [固定点, クラスタ, 全粒子, 0, 1, 2] の先頭 */
+  protected record(run: Run, s: number, sub: number, base: number, active: boolean, dynamic: boolean): void {
+    const w = this.sim, N = w.n, NJ = w.clothOffset, NC = w.ropeOffset, iters = active ? w.clothIters : 0;
+    if (sub % BROAD_EVERY === 0) { run('triNormals', this.triCount()); run('finishNormals', NJ); run('clearGrid', 8192); run('insertGrid', NC); }
+    run('integrate', N, base + 2, s);
+    run('attachments', w.attCount, base, s);
+    if (dynamic) run('applyAcc', N);
+    this.plan.forEach((r, k) => { if (r.pipe === 'distances') run(r.pipe, r.count, k, s); });
+    for (let k = 0; k < iters; k++) this.clothPlan.forEach((r, j) => run(r.pipe, r.count, this.plan.length + j, s));
+    this.plan.forEach((r, k) => { if (r.pipe === 'volumes') run(r.pipe, r.count, k, s); });
+    run('shapes', this.nClusters, base + 1, s, 1); run('applyShapes', NJ);
+    this.recordContacts(run, s, base, active, dynamic);
+    run('finish', N);
+    if ((sub + 1) % BROAD_EVERY === 0) run('bodyPass', 1, base + 3, s, 1);
+  }
+  protected recordContacts(run: Run, s: number, base: number, active: boolean, dynamic: boolean): void {
+    const w = this.sim, m = active ? w.ropeOffset : w.clothOffset;
+    run('points', m); run('selfPairs', m); run('applyAcc', w.n); run('solids', w.n, base + 2, s);
+    if (dynamic) run('applyAcc', w.n);
+  }
   private w0: World | null = null;
   private revP = 0;
-  private triCount(): number { return (this.sim.bodies[0].surfTris.length + this.sim.bodies[1].surfTris.length) / 3; }
+  protected triCount(): number { return (this.sim.bodies[0].surfTris.length + this.sim.bodies[1].surfTris.length) / 3; }
   private empties = new Map<string, GPUBindGroup>();
   private empty(name: string): GPUBindGroup { let g = this.empties.get(name); if (!g) { g = this.device.createBindGroup({ layout: this.pipes.get(name)!.getBindGroupLayout(1), entries: [] }); this.empties.set(name, g); } return g; }
 
   /** 布をかけ直したときは、布の範囲だけ位置と速度を上書きする */
-  private writeCloth(): void {
+  protected onStats(_v: Float32Array): void {}
+  protected writeCloth(): void {
     const w = this.sim, c = w.cloth; if (!c) return;
     const a = new Float32Array(c.count * 4), p = new Float32Array(c.count * 4), o = w.clothOffset;
     for (let i = 0; i < c.count; i++) { a.set(w.x.subarray((o + i) * 3, (o + i) * 3 + 3), i * 4); p.set(a.subarray(i * 4, i * 4 + 3), i * 4); p[i * 4 + 3] = 2; }

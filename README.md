@@ -2,7 +2,7 @@
 
 日本語 | [English](README.en.md)
 
-硬さも重さも違う2個のゼリーを、同じ条件で落とす・吊る・押す・振る・布をかぶせる。ブラウザだけで動く、XPBDソフトボディの実験室です。
+硬さも重さも違う2個のゼリーを、同じ条件で落とす・吊る・押す・振る・布をかぶせる。ブラウザだけで動く、ソフトボディの実験室です。解き方は、XPBDと、学習済みニューラルソルバー NeDO を切り替えられます。
 
 **デモ: https://kumi0708.github.io/jelly-physics-lab/**
 
@@ -60,12 +60,14 @@
 
 ```mermaid
 flowchart LR
-  UI[操作・UI] -->|命令| E{計算装置}
+  UI[操作・UI] -->|命令| E{解き方と計算装置}
   E -->|既定| W[Web Worker<br>TypeScript XPBD]
   E -->|選択式| G[WebGPU Compute<br>WGSL XPBD]
+  E -->|選択式| D[WebGPU Compute<br>学習済み NeDO]
   E -->|Workerが使えないとき| M[メインスレッド]
   W --> S[粒子の位置と速度]
   G --> S
+  D --> S
   M --> S
   S --> R[Three.js WebGPURenderer + TSL<br>WebGPU / WebGL 2]
   S --> X[計測値・グラフ・可視化]
@@ -125,7 +127,31 @@ $$
 - 接触と Shape Matching は、固定小数点の `atomicAdd` に補正を足し込んでから適用します。
 - 結果は非同期で読み戻し、描画は待たせません。
 
-使うには「共通設定」→「物理の計算装置」→「GPU」、またはURLに `?engine=gpu` を付けます。画面の表示は実際に動いている方式を示し、GPUで動いていないときに「GPU物理」とは表示しません。
+使うには「共通設定」→「XPBD の計算装置」→「GPU」、またはURLに `?engine=gpu` を付けます。画面の表示は実際に動いている方式を示し、GPUで動いていないときに「GPU物理」とは表示しません。
+
+### NeDO（学習済みニューラルソルバー）
+
+「共通設定」→「物理の解き方」→「NeDO」、またはURLに `?solver=nedo` を付けると、[Neural Deformable Optimizer](https://github.com/zhojyu/nedo)（[論文](https://arxiv.org/abs/2612.31513)）で解きます。**WebGPUが必要**で、使えない場合は理由を表示してXPBDのまま動きます。
+
+NeDOは動きを直接予測するモデルではありません。陰的オイラー法の1ステップを「エネルギーの最小化」とみなし、その勾配を小さなグラフニューラルネット（約11万パラメータ）に渡して、次にどちらへどれだけ動かすかを決める**学習済みの反復最適化器**です。
+
+```mermaid
+flowchart LR
+  A[慣性から位置を予測] --> B[勾配: 弾性・布・粘性・接触・摩擦]
+  B --> C[NeDO のネットワーク<br>勾配と履歴 → 更新量と歩幅]
+  C -->|8回くり返す| B
+  C --> D[残った食い込みを直し、速度を更新]
+  D -->|1/60秒あたり 2回| A
+```
+
+重みは公式配布のものを、数値を変えずに使っています。推論が公式の PyTorch 実装と相対誤差 1e-4 以内で一致することをテストで確認しています（CPUの参照実装、単精度）。実行時は、対応する端末では半精度で計算します。公式の実装と違う点は次のとおりです。
+
+- PyTorch / CUDA のコードを、TypeScript と WGSL に書き直しました。
+- ゼリーは公式と同じ Stable Neo-Hookean 弾性体です。布のばね、粘性、ひずみ硬化、塑性はこのアプリで足したもので、重みはそれらに合わせて学習し直していません。
+- 公式が使う食い込み防止の処理（DAT）は移植せず、XPBD版の接触補正で代用しています。
+- 硬さの値は、XPBD版と沈み込みや伸びが近くなるように合わせました。
+
+技術可視化の「Solver」には、8回の反復で勾配がどこまで減ったかが左右別に出ます。
 
 ### 描画
 
@@ -151,6 +177,16 @@ CPUとGPUの比較（1920×1080、60 Hz表示）:
 
 この規模では**GPU版のほうが遅い**結果でした。粒子が数千個と少ないうえ、彩色した拘束を順に解くために細かい計算命令が多数必要で、その切り替えが重いためです。描画とGPUを取り合うことにもなります。そのため `Auto` はCPU版を選びます。
 
+NeDO（1920×1080、60 Hz表示）。実時間比が100%未満のときは、スローモーションになります。この表は、ほかの重い処理と並行して測った暫定値です:
+
+| 品質 | 物理（床 / 布） | 描画（床 / 布） | 実時間比（床 / 布） |
+|---|---|---|---|
+| Low | 5.7 / 10.1 ms | 60 / 60 FPS | 100 / 100% |
+| Medium | 7.9 / 24.9 ms | 60 / 21 FPS | 100 / 53% |
+| High | 16.7 / 35.1 ms | 30 / 15 FPS | 72 / 36% |
+
+このアプリの規模では、XPBDのほうが速く動きます。品質が `Auto` のとき、NeDOは Low で動きます。
+
 ## 動作環境
 
 - WebGPU対応ブラウザを推奨します。非対応の場合や、WebGPUで何も描けなかった場合は、WebGL 2 とCPU物理に自動で切り替わります。
@@ -166,27 +202,34 @@ Node.js 22 以降が必要です。
 npm install
 npm run dev        # 開発サーバー
 npm run build      # 型検査と本番ビルド (dist/)
-npm test           # 物理の自動テスト 66件
+npm test           # 物理の自動テスト 69件
 ```
 
 実ブラウザの検証には Playwright 用の Chromium が必要です（`npx playwright install chromium`）。開発サーバーを動かした状態で実行します。
 
 ```bash
-npm run test:e2e              # 操作・全モード・スマホ・WebGPUなし・メモリなど 33件
+npm run test:e2e              # 操作・全モード・スマホ・WebGPUなし・メモリなど 53件
 node scripts/compare.mjs medium 3 floor cloth   # CPU版とGPU版の結果を比較
-node scripts/bench.mjs cpu high floor,cloth     # 性能計測
+node scripts/solvers.mjs all 2.5                # XPBDとNeDOを同じ実験で比較
+node scripts/bench.mjs cpu high floor,cloth     # 性能計測（cpu / gpu / nedo）
 node scripts/webkit.mjs /tmp/wk "" webgl          # iOSと同じWebKitで、初回訪問時の起動を計測
 ```
 
-URLで条件を指定できます: `?mode=cloth&q=high&engine=gpu`、WebGL 2 を強制するには `?webgl`。
+URLで条件を指定できます: `?mode=cloth&q=high&engine=gpu`、NeDOは `?solver=nedo`、WebGL 2 を強制するには `?webgl`。
 
 ## 既知の制限
 
 - 物性値は見た目を基準にした近似値です。食品の測定や工学計算には使えません。
 - GPU物理は、位置を読み戻してから描画します。大きな粒子数で有利になる「GPU内で完結する描画」は未実装です。
+- NeDOは陰的オイラー法を大きめの刻みで使うため、XPBDより揺れや振り子が早く収まります。反復を8回で打ち切るので、布の接触などでは解き残しがあります。とても柔らかく塑性の強い材質は、XPBDより大きく伸びます。
+- 「物理演算の精度」の設定はXPBD用で、NeDOの反復回数は変わりません。
 - ゼリーは切れません。極端に強く引くと、つかみの方が追従を弱めます。
 - 布がとても速く動いたとき、ゼリーを部分的にすり抜けることがあります。
 - 細かいひだの中では、布どうしがわずかに重なることがあります。
 - 屈折は画面内の情報を使うため、画面の外にある物は映り込みません。
 - スマホは iOS 27 のシミュレータ（Safari、WebGL 2）と、画面幅・タッチを模した環境で確認しました。実機での速度は測っていません。
 - 初めて開くときは、端末がシェーダーを変換するため数秒から十数秒かかります。2回目からは短くなります。
+
+## 利用した成果物
+
+- [NeDO](https://github.com/zhojyu/nedo) の学習済みの重み（Zhou ほか、Apache License 2.0）。出典と変更点は [`public/nedo/NOTICE.txt`](public/nedo/NOTICE.txt)、ライセンスは [`public/nedo/LICENSE`](public/nedo/LICENSE) にあります。

@@ -135,6 +135,35 @@ export class ContactSolver {
     }
   }
 
+  /**
+   * いまの配置での点と面の接触を、法線と配分を固定した平面として書き出す (NeDO 用)。
+   * 間隔は gap = n·(x_i − Σ b_k x_k) + c。1 件 = [点, 物体, 近傍 K 個] と [n, c, b_k …]
+   */
+  planes(): { n: number; ids: Int32Array; val: Float32Array } {
+    const w = this.w, { x, normals: N } = w, ids: number[] = [], val: number[] = [];
+    for (let q = 0; q < this.nq; q++) {
+      const i = this.q[q * 3], body = this.q[q * 3 + 1], o = q * K, I = i * 3, iR2 = 1 / this.bodyR[body] ** 2;
+      let sw = 0, dp = 0; const n = [0, 0, 0], pc = [0, 0, 0], W: number[] = [];
+      for (let k = 0; k < K; k++) {
+        const j = this.nb[o + k] * 3, d = [x[I] - x[j], x[I + 1] - x[j + 1], x[I + 2] - x[j + 2]], t = 1 - (d[0] ** 2 + d[1] ** 2 + d[2] ** 2) * iR2, wt = t > 0 ? t * t * t : 0;
+        W.push(wt); sw += wt; for (let c = 0; c < 3; c++) { n[c] += wt * N[j + c]; pc[c] += wt * x[j + c]; dp += wt * N[j + c] * d[c]; }
+      }
+      if (sw < 1e-3) continue;
+      const nl = Math.hypot(n[0], n[1], n[2]) / sw; if (nl < 0.25) continue;
+      for (let c = 0; c < 3; c++) { n[c] /= sw * nl; pc[c] /= sw; }
+      const cloth = i >= w.clothOffset;
+      if (!cloth && N[I] * n[0] + N[I + 1] * n[1] + N[I + 2] * n[2] > 0.35) continue;
+      const flat = n[0] * (x[I] - pc[0]) + n[1] * (x[I + 1] - pc[1]) + n[2] * (x[I + 2] - pc[2]);
+      const gap = 0.5 * (flat + dp / (sw * nl)) - (cloth ? SKIN + w.cloth!.thickness : SKIN * 1.7);
+      ids.push(i, body); val.push(n[0], n[1], n[2], gap - flat);
+      for (let k = 0; k < K; k++) { ids.push(this.nb[o + k]); val.push(W[k] / sw); }
+    }
+    return { n: ids.length / (K + 2), ids: new Int32Array(ids), val: new Float32Array(val) };
+  }
+
+  /** 接触の検出を伴わない反復のために、最後の補正だけを行う (NeDO 用) */
+  project(): void { this.cur.fill(0); this.solvePoints(); this.solvePairs(); this.solveSolids(); for (let i = 0; i < 7; i++) this.hits[i] = Math.max(this.hits[i], this.cur[i]); }
+
   private pushPair(a: number, b: number): void {
     if (this.np * 2 + 2 > this.pairs.length) this.pairs = grow(this.pairs);
     this.pairs[this.np * 2] = a; this.pairs[this.np * 2 + 1] = b; this.np++;

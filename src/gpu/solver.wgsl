@@ -9,7 +9,7 @@ struct Params {
   bounds: vec4f,
   cloth: vec4f,            // 摩擦, 厚み, 自己衝突距離, 織り目の近傍距離²
   mats: array<vec4f, 12>,  // [α, τ, スケール, 塑性速度] [降伏, -, -, -] × 6
-  bodies: array<vec4f, 6>, // [SM α, 1/K, サイズ, 剛体減衰] [摩擦, 反発, 質量, 接触半径] [offset, count, 節点間隔, -] × 2
+  bodies: array<vec4f, 6>, // [SM α, 1/K, サイズ, 剛体減衰] [摩擦, 反発, 質量, 接触半径] [offset, count, 節点間隔, 剛体減衰の間隔] × 2
 }
 struct Edge { i: u32, j: u32, mat: u32, scale: f32, rest: f32, rest0: f32, pad0: f32, pad1: f32 }
 struct Tet { i: vec4u, v0: f32, body: u32, pad0: u32, pad1: u32 }
@@ -397,7 +397,7 @@ fn sdf(f: Frame, fp: vec3f, x: vec3f) -> vec4f {
 
 /** 剛体運動を除いた減衰と、重心に対する Newton の衝突則 */
 @compute @workgroup_size(1) fn bodyPass() {
-  var U: array<vec3f, 2>; let dt = P.h * 4.0;
+  var U: array<vec3f, 2>; let dt = P.h * P.bodies[2].w;
   for (var b = 0u; b < 2u; b++) {
     let o = u32(P.bodies[b * 3u + 2u].x); let e = o + u32(P.bodies[b * 3u + 2u].y);
     var c = vec3f(0.0); var u = vec3f(0.0); var M = 0.0;

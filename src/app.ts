@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { MainEngine, WorkerEngine } from './engine/cpu';
 import { createGpuPipelines, GpuEngine } from './engine/gpu';
+import { loadNedo, NedoEngine, type NedoKit } from './engine/nedo';
 import type { Engine } from './engine/types';
 import { EXPERIMENTS, MODE_ORDER } from './experiments';
 import { Input } from './input';
@@ -34,6 +35,7 @@ const COMMON: { key: keyof CommonParams; label: string; min: number; max: number
 
 type QSel = QualityId | 'auto';
 export type EnginePref = 'auto' | 'cpu' | 'gpu';
+export type SolverId = 'xpbd' | 'nedo';
 /** Auto のとき GPU 物理を使うか。計測した環境では Worker の CPU 版の方が速かったため使わない (README の計測表) */
 const AUTO_GPU = false;
 
@@ -87,14 +89,15 @@ export class App {
   private graphs = [new Graph('deform', '変形率 %'), new Graph('wobble', '揺れ mm')] as const;
   private gpuName = '取得できません';
 
-  constructor(root: HTMLElement, public prefEngine: EnginePref) { this.root = root; }
+  constructor(root: HTMLElement, public prefEngine: EnginePref, public solver: SolverId = 'xpbd') { this.root = root; }
 
   async start(renderer: THREE.WebGPURenderer, canvas: HTMLCanvasElement, q: QSel, onProgress: (ratio: number) => void): Promise<void> {
     this.renderer = renderer; this.canvas = canvas; this.qSel = q;
     const touch = matchMedia('(pointer: coarse)').matches || innerWidth < 820, gpu = (renderer.backend as any).isWebGPUBackend;
     this.quality = q === 'auto' ? (touch ? 'low' : gpu ? 'high' : 'medium') : q;
     this.gpuName = gpuInfo(renderer);
-    this.engine = await this.makeEngine();
+    this.quality = this.solverQuality(); this.engine = await this.makeEngine();
+    const back = this.solverQuality(); if (back !== this.quality) { this.quality = back; this.engine.reset(this.config()); }
     this.stage = new Stage(renderer, this.quality);
     this.debug = new DebugView(this.stage.scene);
     this.stage.rebuild(this.engine.world);
@@ -105,6 +108,7 @@ export class App {
     addEventListener('keydown', this.key);
     document.addEventListener('visibilitychange', () => { this.last = 0; });
     this.toast(touch ? 'なぞってつかむ・タップで押す・2本指で視点' : 'ドラッグでつかむ・クリックで押す・右ドラッグで視点', 9000);
+    if (this.nedoWhy) { this.toast(this.nedoWhy, 9000); this.nedoWhy = null; }
     this.orbit.update(this.stage.camera, 1); this.started = true;
     await this.prepare(onProgress);
     // 起動画面を消す前に実際に描いて、絵が出ていることを確かめる
@@ -124,11 +128,25 @@ export class App {
   private gpuPipes: Map<string, GPUComputePipeline> | null = null;
   /** GPU 物理が使えない理由。null なら使える (またはまだ試していない) */
   private gpuWhy: string | null = null;
+  private nedoKit: NedoKit | null = null;
+  private nedoWhy: string | null = null;
+  /** Auto で NeDO のために品質を下げている間だけ、元の品質を覚えておく */
+  private autoBase: QualityId | null = null;
+  private switching = 0;
+  private solverSel?: { set(v: string): void; el: HTMLElement };
   private engineSel?: { set(v: string): void; el: HTMLElement };
 
   private async makeEngine(): Promise<Engine> {
     const be = this.renderer.backend as any;
     if (!be.isWebGPUBackend) this.gpuWhy = 'この環境では WebGPU を使えないため、CPU で計算しています';
+    if (this.solver === 'nedo') {
+      if (!be.isWebGPUBackend) this.nedoWhy = 'NeDO には WebGPU が必要です。このブラウザでは使えないため、XPBD で計算しています';
+      else try {
+        this.nedoKit ??= await loadNedo(be.device as GPUDevice); this.nedoWhy = null;
+        return new NedoEngine(be.device, this.nedoKit, this.config(), (why) => { this.nedoWhy = `NeDO が停止したため XPBD に切り替えました (${why})`; console.warn(this.nedoWhy); this.solver = 'xpbd'; void this.switchEngine(); });
+      } catch (e) { this.nedoWhy = `NeDO を開始できないため、XPBD で計算しています (${(e as Error).message})`; console.warn(this.nedoWhy); }
+      this.solver = 'xpbd';
+    }
     if (this.wantsGpu() && !this.gpuWhy) {
       try {
         this.gpuPipes ??= await createGpuPipelines(be.device as GPUDevice);
@@ -141,10 +159,23 @@ export class App {
 
   /** 計算装置を切り替える。実験は初期状態からやり直す */
   private async switchEngine(): Promise<void> {
-    const old = this.engine; this.input?.cancelAll();
+    const id = ++this.switching; this.input?.cancelAll();
+    this.root.classList.add('busy');
     const next = await this.makeEngine();
-    this.engine = next; old.dispose(); this.afterReset();
+    // 準備の間にもう一度切り替えられたら、新しい方に任せる
+    if (id !== this.switching) { next.dispose(); return; }
+    this.root.classList.remove('busy');
+    const old = this.engine; this.engine = next; old.dispose();
+    const q = this.solverQuality(); if (q !== this.quality) { this.scale = 1; this.lowFor = 0; this.frames = Math.min(this.frames, 6); this.rebuildStage(q); if (this.solver === 'nedo') this.toast('NeDO は計算が重いため、品質を low にしました (Auto)'); } else this.afterReset();
+    this.solverSel?.set(this.solver); if (this.nedoWhy) { this.toast(this.nedoWhy, 6000); this.nedoWhy = null; }
     this.engineSel?.set(this.prefEngine); if (this.gpuWhy && this.prefEngine === 'gpu') this.toast(this.gpuWhy, 6000);
+  }
+
+  /** Auto のとき、計算の重い NeDO は low で動かし、XPBD に戻したら元の品質へ戻す */
+  private solverQuality(): QualityId {
+    if (this.qSel !== 'auto') { this.autoBase = null; return this.quality; }
+    if (this.solver === 'nedo') { this.autoBase ??= this.quality; return 'low'; }
+    const q = this.autoBase ?? this.quality; this.autoBase = null; return q;
   }
 
   private makeCpuEngine(): Engine {
@@ -217,7 +248,7 @@ export class App {
 
   private setQuality(q: QSel): void {
     this.qSel = q; this.scale = 1; this.lowFor = 0;
-    const next: QualityId = q === 'auto' ? this.quality : q;
+    const next: QualityId = q === 'auto' ? this.solverQuality() : q; if (q !== 'auto') this.autoBase = null;
     if (next !== this.quality) this.rebuildStage(next);
     this.resize();
   }
@@ -232,7 +263,7 @@ export class App {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.('select, input[type=color]')) return;
     const k = e.key.toLowerCase();
     if (k === ' ') { if ((e.target as HTMLElement).tagName === 'BUTTON') return; this.setPaused(!this.paused); e.preventDefault(); }
-    else if (k === '.') { this.setPaused(true); this.engine.stepExact(MESH_QUALITY[this.quality].substeps); }
+    else if (k === '.') { this.setPaused(true); this.engine.stepExact(Math.round(1 / 60 / this.engine.world.h)); }
     else if (k === 'r') this.reset(); else if (k === 'c') this.orbit.reset(); else if (k === 'h') this.setUi(this.root.classList.contains('bare'));
     else if (k === 's') { this.slow = !this.slow; this.slowT.set(this.slow); } else if (k === 'f') this.fullscreen();
   };
@@ -272,7 +303,7 @@ export class App {
     this.slowT = toggle('スロー', false, (v) => { this.slow = v; }, '1/8 倍速 (S)');
     const orbitB = ib('orbit', '自動で視点を回す', (b) => { this.orbit.auto = !this.orbit.auto; b.setAttribute('aria-pressed', String(this.orbit.auto)); });
     const transport = h('div', { class: 'transport' },
-      this.playBtn, ib('step', 'コマ送り (.)', () => { this.setPaused(true); this.engine.stepExact(MESH_QUALITY[this.quality].substeps); }), ib('reset', '実験をリセット (R)', () => this.reset()), this.slowT.el,
+      this.playBtn, ib('step', 'コマ送り (.)', () => { this.setPaused(true); this.engine.stepExact(Math.round(1 / 60 / this.engine.world.h)); }), ib('reset', '実験をリセット (R)', () => this.reset()), this.slowT.el,
       h('i', { class: 'sep' }), ib('camera', '視点をリセット (C)', () => { this.orbit.auto = false; orbitB.setAttribute('aria-pressed', 'false'); this.orbit.reset(); }), orbitB, ib('rec', '録画', (b) => this.record(b)), ib('full', '全画面 (F)', () => this.fullscreen()), ib('hide', 'UIを隠す (H)', () => this.setUi(false)));
 
     // 共通パラメータ
@@ -282,9 +313,10 @@ export class App {
     this.vibDir = choice({ label: '振動方向', options: [['0', '上下'], ['1', '左右'], ['2', '前後'], ['3', '円']], value: String(this.common.vibDir), onPick: (v) => this.setCommon('vibDir', Number(v)) });
     this.commonRows.set('vibDir', this.vibDir.el); groups[1].append(this.vibDir.el);
     const qsel = choice({ label: '描画と物理の品質', options: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], value: this.qSel, onPick: (v) => this.setQuality(v as QSel) });
-    this.engineSel = choice({ label: '物理の計算装置', options: [['auto', 'Auto'], ['cpu', 'CPU'], ['gpu', 'GPU']], value: this.prefEngine, onPick: (v) => { this.prefEngine = v as EnginePref; void this.switchEngine(); } });
+    this.solverSel = choice({ label: '物理の解き方', options: [['xpbd', 'XPBD'], ['nedo', 'NeDO']], value: this.solver, onPick: (v) => { this.solver = v as SolverId; void this.switchEngine(); } });
+    this.engineSel = choice({ label: 'XPBD の計算装置', options: [['auto', 'Auto'], ['cpu', 'CPU'], ['gpu', 'GPU']], value: this.prefEngine, onPick: (v) => { this.prefEngine = v as EnginePref; void this.switchEngine(); } });
     const common = h('section', { class: 'panel drawer common', 'aria-label': '共通設定' }, h('header', {}, h('h2', {}, '共通設定'), h('button', { type: 'button', class: 'link', onclick: () => this.restoreDefaults() }, 'すべて初期値へ')),
-      h('div', { class: 'scroll cols' }, ...groups, h('fieldset', {}, h('legend', {}, '品質'), qsel.el, this.engineSel.el)));
+      h('div', { class: 'scroll cols' }, h('fieldset', {}, h('legend', {}, 'ソルバー'), this.solverSel.el, h('p', { class: 'note' }, 'NeDO は学習済みニューラルネットで変形を解きます（WebGPU が必要）。')), ...groups, h('fieldset', {}, h('legend', {}, '品質'), qsel.el, this.engineSel.el)));
 
     // 技術可視化
     const layers = (Object.keys(DEBUG_LAYERS) as DebugLayer[]).map((k) => toggle(DEBUG_LAYERS[k], false, (v) => { if (v) this.debug.on.add(k); else this.debug.on.delete(k); }).el);
@@ -398,13 +430,13 @@ export class App {
   private updateHud(): void {
     const e = this.engine, w = e.world;
     this.panels.forEach((p, i) => p.metrics(this.metrics.now[i]));
-    this.status.innerHTML = `<b>${Math.round(this.fps)}</b> FPS<span>${this.stage.backend}</span><span>${e.kind === 'gpu' ? 'GPU物理' : 'CPU物理'}</span>`;
+    this.status.innerHTML = `<b>${Math.round(this.fps)}</b> FPS<span>${this.stage.backend}</span><span>${e.kind === 'nedo' ? 'NeDO' : e.kind === 'gpu' ? 'GPU物理' : 'CPU物理'}</span>`;
     if (this.clothT.el.isConnected) this.clothT.set(w.clothActive && w.clothLift < 0);
     this.stage.lab.scope.draw(this.metrics.history, ['#ff8f42', '#5fabff']);
     if (!this.root.classList.contains('stats-on')) return;
     const rows: [string, string][] = [
       ['FPS', this.fps.toFixed(1)], ['Frame Time', `${this.frameMs.toFixed(2)} ms`], ['Physics Time', `${e.physMs.toFixed(2)} ms / frame`],
-      ['Rendering', this.stage.backend], ['Physics', e.label], ['GPU', this.gpuName],
+      ['Rendering', this.stage.backend], ['Physics', e.label], ...(e.note ? [['Solver', e.note] as [string, string]] : []), ['GPU', this.gpuName],
       ['Particles', w.activeParticles.toLocaleString()], ['Constraints', (w.constraintCount - w.contacts.count + e.contactCount).toLocaleString()],
       ['Substep', `${(w.h * 1000).toFixed(2)} ms × ${Math.round(1 / 60 / w.h)}`], ['Quality', `${this.quality}${this.qSel === 'auto' ? ' (Auto)' : ''} / 解像度 ${Math.round(this.scale * 100)}%`],
       ['復旧回数', String(e.recoveries)], ['Build', __BUILD__],
@@ -415,7 +447,7 @@ export class App {
   /** 自動検証から内部状態を読むための窓口 */
   probe(): Record<string, unknown> {
     const e = this.engine, w = e.world;
-    return { mode: this.mode, fps: this.fps, frameMs: this.frameMs, physMs: e.physMs, backend: this.stage.backend, engine: e.kind, quality: this.quality, scale: this.scale, t: w.t, sub: w.sub, particles: w.activeParticles, constraints: w.constraintCount, metrics: this.metrics.now, hits: Array.from(e.hits), cloth: w.clothActive, recoveries: e.recoveries, frames: this.frames, gpu: this.gpuName, info: { ...(this.renderer.info.memory as object) } };
+    return { mode: this.mode, fps: this.fps, frameMs: this.frameMs, physMs: e.physMs, backend: this.stage.backend, engine: e.kind, quality: this.quality, scale: this.scale, t: w.t, sub: w.sub, particles: w.activeParticles, constraints: w.constraintCount, metrics: this.metrics.now, hits: Array.from(e.hits), cloth: w.clothActive, recoveries: e.recoveries, note: e.note, frames: this.frames, gpu: this.gpuName, info: { ...(this.renderer.info.memory as object) } };
   }
 }
 

@@ -3,7 +3,9 @@ import type { World } from '../physics/world';
 
 /** 物理バックエンドの共通インターフェース。描画側は world (最新状態の写し) だけを見る */
 export interface Engine {
-  readonly kind: 'cpu-worker' | 'cpu-main' | 'gpu';
+  readonly kind: 'cpu-worker' | 'cpu-main' | 'gpu' | 'nedo';
+  /** 技術可視化に出す補足 */
+  note?: string;
   /** 画面に出す実行環境名。実際に使っている経路だけを書く */
   readonly label: string;
   world: World;
