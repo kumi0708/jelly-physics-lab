@@ -78,8 +78,8 @@ Built with Three.js r188, TSL, WGSL, TypeScript and Vite. No image, model or sou
 The solver uses "small steps" XPBD: many substeps, with each constraint solved once per substep. For a constraint $C(\mathbf{x})=0$ the correction is
 
 $$
-\Delta\lambda=\frac{-C-\gamma\,\nabla C\cdot(\mathbf{x}-\mathbf{x}^{n})}{(1+\gamma)\sum_i w_i|\nabla_i C|^2+\tilde\alpha},\qquad
-\Delta\mathbf{x}_i=w_i\nabla_i C\,\Delta\lambda,\qquad
+\Delta\lambda=\frac{-C-\gamma\thinspace \nabla C\cdot(\mathbf{x}-\mathbf{x}^{n})}{(1+\gamma)\sum_i w_i|\nabla_i C|^2+\tilde\alpha},\qquad
+\Delta\mathbf{x}_i=w_i\nabla_i C\thinspace \Delta\lambda,\qquad
 \tilde\alpha=\frac{\alpha}{h^2},\quad \gamma=\frac{\tau}{h}
 $$
 
@@ -111,7 +111,7 @@ The jelly is not a hollow skin. Layers of concentric hexagonal grids form prisms
 The cloth is a particle grid with stretch, shear and bending constraints. The jelly surface is treated as an implicit surface built from points with normals, blended with weights $b_k$.
 
 $$
-C=\tfrac12\Big[\bar{\mathbf{n}}\cdot(\mathbf{x}-\bar{\mathbf{p}})+\sum_k b_k\,\mathbf{n}_k\cdot(\mathbf{x}-\mathbf{x}_k)\Big]-h
+C=\tfrac12\Big[\bar{\mathbf{n}}\cdot(\mathbf{x}-\bar{\mathbf{p}})+\sum_k b_k\thinspace \mathbf{n}_k\cdot(\mathbf{x}-\mathbf{x}_k)\Big]-h
 $$
 
 Each correction goes to **both** the cloth particle and the jelly surface points, split by mass. The cloth's weight therefore squashes the jelly, and pulling the cloth moves the jelly. Coulomb friction, cloth self-collision, jelly–jelly contact and jelly self-collision are solved in the same stage. Neighbors come from a spatial hash.

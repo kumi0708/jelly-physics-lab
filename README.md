@@ -78,12 +78,12 @@ flowchart LR
 小さな時間刻みに分け、1刻みで各拘束を1回ずつ解く "small steps" 型の XPBD です。拘束 $C(\mathbf{x})=0$ に対する補正は
 
 $$
-\Delta\lambda=\frac{-C-\gamma\,\nabla C\cdot(\mathbf{x}-\mathbf{x}^{n})}{(1+\gamma)\sum_i w_i|\nabla_i C|^2+\tilde\alpha},\qquad
-\Delta\mathbf{x}_i=w_i\nabla_i C\,\Delta\lambda,\qquad
+\Delta\lambda=\frac{-C-\gamma\thinspace \nabla C\cdot(\mathbf{x}-\mathbf{x}^{n})}{(1+\gamma)\sum_i w_i|\nabla_i C|^2+\tilde\alpha},\qquad
+\Delta\mathbf{x}_i=w_i\nabla_i C\thinspace \Delta\lambda,\qquad
 \tilde\alpha=\frac{\alpha}{h^2},\quad \gamma=\frac{\tau}{h}
 $$
 
-$\alpha$ は柔らかさ（コンプライアンス）、$\tau$ は粘性の時定数です。硬さが反復回数や刻み幅に左右されにくいので、「硬さ」のスライダーが品質設定を変えても同じ意味を保ちます。伸びるほど硬くなるゲルの性質は、ひずみ $\varepsilon$ に応じて $\tilde\alpha$ を $1/(1+9\varepsilon^2)$ 倍して表します。
+$\alpha$ は柔らかさ（コンプライアンス）、 $\tau$ は粘性の時定数です。硬さが反復回数や刻み幅に左右されにくいので、「硬さ」のスライダーが品質設定を変えても同じ意味を保ちます。伸びるほど硬くなるゲルの性質は、ひずみ $\varepsilon$ に応じて $\tilde\alpha$ を $1/(1+9\varepsilon^2)$ 倍して表します。
 
 ```mermaid
 flowchart TD
@@ -102,8 +102,8 @@ flowchart TD
 表面だけの膜ではありません。同心六角形の格子を層状に重ね、各三角柱を3つの四面体に分けて内部を満たします。
 
 - **距離拘束**: 辺ごとの弾性、粘性、塑性。降伏ひずみを超えると静止長そのものが変わり、形が残ります。
-- **体積拘束**: 四面体ごとに $C=V-V_0$、$V=\frac16(\mathbf{p}_1\times\mathbf{p}_2)\cdot\mathbf{p}_3$。押すと横へふくらむのはこの拘束の働きです。
-- **Shape Matching**: 領域ごとに最適な回転 $\mathbf{R}$ を求め、$\mathbf{g}_i=\mathbf{c}+\mathbf{R}\mathbf{r}_i$ へ戻します。
+- **体積拘束**: 四面体ごとに $C=V-V_0$ 、 $V=\frac16(\mathbf{p}_1\times\mathbf{p}_2)\cdot\mathbf{p}_3$ 。押すと横へふくらむのはこの拘束の働きです。
+- **Shape Matching**: 領域ごとに最適な回転 $\mathbf{R}$ を求め、 $\mathbf{g}_i=\mathbf{c}+\mathbf{R}\mathbf{r}_i$ へ戻します。
 - 表示用の細かい表面と気泡は、移動最小二乗法で内部の粒子に結び付けています。
 
 ### 布と双方向の衝突
@@ -111,7 +111,7 @@ flowchart TD
 布は、伸び・せん断・曲げの3種の拘束を持つ粒子の格子です。ゼリーの表面は「法線付きの点群から作る陰関数面」として扱い、近くの表面点を重み $b_k$ で混ぜます。
 
 $$
-C=\tfrac12\Big[\bar{\mathbf{n}}\cdot(\mathbf{x}-\bar{\mathbf{p}})+\sum_k b_k\,\mathbf{n}_k\cdot(\mathbf{x}-\mathbf{x}_k)\Big]-h
+C=\tfrac12\Big[\bar{\mathbf{n}}\cdot(\mathbf{x}-\bar{\mathbf{p}})+\sum_k b_k\thinspace \mathbf{n}_k\cdot(\mathbf{x}-\mathbf{x}_k)\Big]-h
 $$
 
 補正は布の粒子とゼリーの表面点の**両方**へ、質量の比で配ります。だから布の重みでゼリーがつぶれ、布を引けばゼリーが動きます。クーロン摩擦、布の自己衝突、ゼリー同士の衝突、ゼリーの自己衝突も同じ段階で解きます。近傍探索は空間ハッシュです。
