@@ -8,10 +8,11 @@ import { Input } from './input';
 import { Metrics } from './physics/metrics';
 import { defaultCommon, defaultJelly, MESH_QUALITY, type QualityId } from './physics/presets';
 import type { BodyId, CommonParams, JellyParams, ModeId, WorldConfig } from './physics/types';
+import { CLOTH_COLOR } from './render/clothView';
 import { DEBUG_LAYERS, DebugView, type DebugLayer } from './render/debugView';
 import { Orbit } from './render/orbit';
 import { Stage } from './render/stage';
-import { choice, h, slider, toggle, type Slider } from './ui/dom';
+import { choice, h, slider, swatches, toggle, type Slider } from './ui/dom';
 import { Graph } from './ui/graph';
 import { icon, ui } from './ui/icons';
 import { JellyPanel } from './ui/jellyPanel';
@@ -34,6 +35,8 @@ const COMMON: { key: keyof CommonParams; label: string; min: number; max: number
 ];
 
 type QSel = QualityId | 'auto';
+/** 布の色見本 */
+const CLOTH_SWATCH = [CLOTH_COLOR, '#ffffff', '#f2b8c6', '#d8453e', '#f0b93a', '#6fae7a', '#4f8fd0', '#2b3f66', '#3a3a3e'];
 export type EnginePref = 'auto' | 'cpu' | 'gpu';
 export type SolverId = 'xpbd' | 'nedo';
 /** Auto のとき GPU 物理を使うか。計測した環境では Worker の CPU 版の方が速かったため使わない (README の計測表) */
@@ -196,8 +199,9 @@ export class App {
     clearTimeout(this.rebuildTimer); this.input?.cancelAll();
     this.engine.reset(this.config()); this.afterReset();
   }
-  private afterReset(): void { this.metrics.reset(); this.stage.rebuild(this.engine.world); this.clothT?.set(this.engine.world.clothActive); if (this.started) void this.prepare(); }
+  private afterReset(): void { this.metrics.reset(); this.stage.rebuild(this.engine.world); this.stage.cloth.setColor(this.clothColor); this.clothT?.set(this.engine.world.clothActive); if (this.started) void this.prepare(); }
 
+  private clothColor = CLOTH_COLOR;
   private started = false;
   /** 用意中の世代。0 なら描画してよい */
   private preparing = 0;
@@ -351,7 +355,7 @@ export class App {
   private restoreDefaults(): void {
     this.jelly = [defaultJelly(0), defaultJelly(1)]; this.common = defaultCommon(); this.exp = {};
     this.panels.forEach((p, i) => p.set(this.jelly[i])); this.commonSl.forEach((s, k) => s.set(this.common[k])); this.vibDir.set(String(this.common.vibDir));
-    this.buildDock(); this.reset(); this.toast('すべての設定を初期値に戻しました');
+    this.clothColor = CLOTH_COLOR; this.buildDock(); this.reset(); this.toast('すべての設定を初期値に戻しました');
   }
 
   /** 実験ごとの説明・操作・固有パラメータ */
@@ -359,15 +363,16 @@ export class App {
     const e = EXPERIMENTS[this.mode], cur = this.expParams();
     const set = (k: string, v: number, rebuild?: boolean) => { this.exp[this.mode] = { ...this.exp[this.mode], [k]: v }; if (rebuild) this.resetSoon(); else this.engine.apply({ type: 'exp', params: this.expParams() }); };
     const quick = e.commons.filter((k) => COMMON.some((c) => c.key === k) && k !== 'gravity').slice(0, 3);
+    const clothy = e.clothToggle || this.mode === 'net';
     const nodes: (Node | null)[] = [
       h('div', { class: 'what' }, h('h2', {}, `${e.label}実験`), h('p', {}, e.hint)),
       h('div', { class: 'acts' }, ...e.actions.map((a) => h('button', { type: 'button', class: a.primary ? 'btn go' : 'btn', 'data-act': a.id, onclick: () => this.action(a.id) }, a.label)),
         e.actions.some((a) => a.id === 'shake') ? null : h('button', { type: 'button', class: 'btn', 'data-act': 'shake', onclick: () => this.action('shake') }, 'ゆらす'),
         e.clothToggle ? this.clothT.el : null),
-      e.params.length + quick.length ? h('div', { class: 'expp' }, ...e.params.map((p) => p.options
+      e.params.length + quick.length || clothy ? h('div', { class: 'expp' }, ...e.params.map((p) => p.options
         ? choice({ label: p.label, options: p.options.map((t, i) => [String(i), t] as [string, string]), value: String(cur[p.key]), onPick: (v) => set(p.key, Number(v), p.rebuild) }).el
         : slider({ ...p, value: cur[p.key], fmt: (v) => `${+v.toFixed(2)}${p.unit ?? ''}`, onInput: (v) => set(p.key, v, p.rebuild) }).el),
-      ...quick.map((k) => { const c = COMMON.find((q) => q.key === k)!; return slider({ ...c, value: this.common[k], onInput: (v) => { this.setCommon(k, v); this.commonSl.get(k)?.set(v); } }).el; })) : null];
+      ...quick.map((k) => { const c = COMMON.find((q) => q.key === k)!; return slider({ ...c, value: this.common[k], onInput: (v) => { this.setCommon(k, v); this.commonSl.get(k)?.set(v); } }).el; }), clothy ? h('div', { class: 'field hue' }, h('span', { class: 'lab' }, '布の色'), swatches({ colors: CLOTH_SWATCH, value: this.clothColor, name: '布の色', onPick: (c) => { this.clothColor = c; this.stage.cloth.setColor(c); } }).el) : null) : null];
     this.dockExp.replaceChildren(...nodes.filter((n): n is Node => n !== null));
     this.commonRows.forEach((el, k) => el.classList.toggle('hot', e.commons.includes(k)));
   }

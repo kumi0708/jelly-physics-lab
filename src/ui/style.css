@@ -74,6 +74,7 @@ details { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 5px; 
 .bar .btn, .tab { height: 30px; padding: 0 10px; font-size: 12px; } .tab { border: 1px solid var(--line2); border-radius: 6px; white-space: nowrap; background: #fff; } .sep { width: 1px; height: 18px; background: var(--line2); margin: 0 4px; }
 .tab[data-tab=a], .tab[data-tab=b] { display: none; }
 .field { display: grid; gap: 3px; padding: 2px 0 4px; } .choice { display: flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; background: #fff; } .choice button { flex: 1; height: 26px; padding: 0 6px; font-size: 11.5px; white-space: nowrap; } .choice button + button { border-left: 1px solid var(--line); }
+.hue { grid-column: span 2; min-width: 236px; } .hue .sws { margin: 3px 0 4px; justify-content: flex-start; gap: 5px; }
 
 .drawer { display: none; position: absolute; left: 50%; transform: translateX(-50%); bottom: 158px; width: min(860px, calc(100% - var(--pw) * 2 - var(--gap) * 4)); max-height: 46%; flex-direction: column; }
 [data-open=common] .common, [data-open=lab] .labview { display: flex; }
@@ -94,7 +95,7 @@ details { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 5px; 
 .title h1 { font-size: 17px; } .title p { display: none; }
   .modes { border-radius: 0; border-width: 1px 0; width: 100%; box-shadow: none; } .modes button { min-width: 58px; }
   .dock { width: 100%; bottom: 0; border-radius: 12px 12px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); }
-  .exp, .exp:not(:has(.expp)) { grid-template-columns: 1fr; gap: 6px; padding: 8px 12px 6px; } .what p { font-size: 11px; } .expp { grid-template-columns: 1fr 1fr; gap: 0 14px; } .acts .btn { height: 38px; flex: 1 0 auto; }
+  .exp, .exp:not(:has(.expp)) { grid-template-columns: 1fr; gap: 6px; padding: 8px 12px 6px; } .what p { font-size: 11px; } .expp { grid-template-columns: 1fr 1fr; gap: 0 14px; } .hue { grid-column: 1 / -1; min-width: 0; } .hue .sws { justify-content: space-between; gap: 0; } .acts .btn { height: 38px; flex: 1 0 auto; }
   .bar { padding: 4px 8px 8px; gap: 5px; } .transport { width: 100%; justify-content: space-between; gap: 0; } .pairtools { width: 100%; } .pairtools .btn { flex: 1; padding: 0 4px; font-size: 11.5px; } .tabs { width: 100%; } .tab { flex: 1; height: 38px; padding: 0 4px; } .tab[data-tab=a], .tab[data-tab=b] { display: block; flex: .55; font-weight: 700; } .tab[data-tab=a] { color: var(--a); } .tab[data-tab=b] { color: var(--b); } .tab[aria-pressed=true] { color: #fff !important; } .sep { display: none; } .ib { width: 36px; height: 36px; }
   .jelly { display: none; } [data-open=a] .ja, [data-open=b] .jb { display: flex; }
   [data-open]:not([data-open=""]) .exp { display: none; } [data-open]:not([data-open=""]) .pairtools { display: none; }

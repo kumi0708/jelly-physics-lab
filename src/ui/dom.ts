@@ -40,3 +40,12 @@ export function toggle(label: string, on: boolean, fn: (v: boolean) => void, tit
   const set = (v: boolean) => el.setAttribute('aria-pressed', String(v));
   return { el, set };
 }
+
+/** 色見本のボタンと、自由に選べるカラーピッカーを並べたもの */
+export function swatches(o: { colors: string[]; value: string; name: string; onPick: (c: string) => void }): { el: HTMLElement; set(c: string): void } {
+  const free = h('input', { type: 'color', 'aria-label': `${o.name}を自由に選ぶ`, oninput: () => { set(free.value); o.onPick(free.value); } });
+  const btns = o.colors.map((c) => h('button', { type: 'button', class: 'sw', style: `--c:${c}`, 'data-c': c, 'aria-label': `色 ${c}`, onclick: () => { set(c); o.onPick(c); } }));
+  const set = (c: string) => { free.value = c; btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === c))); };
+  set(o.value);
+  return { el: h('div', { class: 'sws', role: 'group', 'aria-label': o.name }, ...btns, h('label', { class: 'pick', title: '自由に選ぶ' }, free)), set };
+}

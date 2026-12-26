@@ -5,6 +5,9 @@ import type { Optics } from './optics';
 import { discard } from './discard';
 import { T, type N } from './tsl';
 
+/** 布の初期色 (生成りのリネン) */
+export const CLOTH_COLOR = '#efe9dc';
+
 /** 布 (厚みのある両面) とネット (ひもの集まり) の描画 */
 export class ClothView {
   group = new THREE.Group();
@@ -20,6 +23,8 @@ export class ClothView {
   private tris: Uint32Array = new Uint32Array(0);
   private mat: THREE.MeshPhysicalNodeMaterial;
   private cord: THREE.MeshPhysicalNodeMaterial;
+  /** 地の色と、細い目盛り・太い目盛りの色 */
+  private tone = { base: T.uniform(new THREE.Color()), thin: T.uniform(new THREE.Color()), thick: T.uniform(new THREE.Color()) };
 
   constructor(scene: THREE.Scene, optics: Optics) {
     scene.add(this.group);
@@ -33,16 +38,26 @@ export class ClothView {
       return T.max(e.x, e.y);
     };
     const weave = T.sin(uv.x.mul(520)).mul(T.sin(uv.y.mul(520))).mul(T.float(1).sub(T.smoothstep(0.004, 0.014, T.fwidth(uv).x)));
-    const base = T.mix(T.color(0xefe9dc), T.color(0xe2dac8), weave.mul(0.5).add(0.5).mul(0.5));
-    const c1 = T.mix(base, T.color(0x86b5b8), line(0.1, 0.0022).mul(0.55));
-    this.mat.colorNode = T.mix(c1, T.color(0x2f7f86), line(0.5, 0.005).mul(0.85));
+    const base = T.mix(this.tone.base, this.tone.base.mul(T.vec3(0.88, 0.86, 0.81)), weave.mul(0.5).add(0.5).mul(0.5));
+    const c1 = T.mix(base, this.tone.thin, line(0.1, 0.0022).mul(0.55));
+    this.mat.colorNode = T.mix(c1, this.tone.thick, line(0.5, 0.005).mul(0.85));
     // 薄い布を抜けてくる逆光
     const sun = T.vec3(optics.sunDir.x, optics.sunDir.y, optics.sunDir.z);
     const thru = T.clamp(T.dot(T.normalWorld, sun).negate(), 0, 1);
     this.mat.emissiveNode = T.vec3(1, 0.93, 0.8).mul(thru.mul(0.16)).mul(this.mat.colorNode);
     this.cord = new THREE.MeshPhysicalNodeMaterial({ color: 0xf2ede2, roughness: 0.6, clearcoat: 0.2 });
     const twist = T.sin(T.positionLocal.y.mul(26).add(T.atan(T.positionLocal.z, T.positionLocal.x).mul(2)));
-    this.cord.colorNode = T.mix(T.color(0xf4efe4), T.color(0x3f9aa3), T.smoothstep(0.55, 0.9, twist));
+    this.cord.colorNode = T.mix(this.tone.base, this.tone.thick, T.smoothstep(0.55, 0.9, twist));
+    this.setColor(CLOTH_COLOR);
+  }
+
+  /** 布とネットの色を変える。目盛りは、明るい布では濃く、暗い布では淡くして読めるようにする */
+  setColor(hex: string): void {
+    const { base, thin, thick } = this.tone, c: THREE.Color = base.value.set(hex), L = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    if (hex === CLOTH_COLOR) { thin.value.set(0x86b5b8); thick.value.set(0x2f7f86); }
+    else if (L > 0.16) { thin.value.copy(c).multiplyScalar(0.5); thick.value.copy(c).multiplyScalar(0.2); }
+    else { const w = new THREE.Color(1, 1, 1); thin.value.copy(c).lerp(w, 0.3); thick.value.copy(c).lerp(w, 0.62); }
+    this.mat.sheenColor.set(0xfff4e2).lerp(c, hex === CLOTH_COLOR ? 0 : 0.7);
   }
 
   rebuild(w: World): void {
@@ -54,7 +69,7 @@ export class ClothView {
       const n = c.strands.length / 2;
       const cyl = new THREE.CylinderGeometry(1, 1, 1, 7, 1, true);
       this.strands = new THREE.InstancedMesh(cyl, this.cord, n);
-      this.knots = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshPhysicalNodeMaterial({ color: 0xf2ede2, roughness: 0.6 }), c.count);
+      this.knots = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshPhysicalNodeMaterial({ roughness: 0.6, colorNode: this.tone.base }), c.count);
       for (const m of [this.strands, this.knots]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); }
     } else {
       this.fine = c.spec.kind === 'sheet' ? upsample(c.nx, c.nz) : null;

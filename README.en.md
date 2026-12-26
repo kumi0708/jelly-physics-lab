@@ -26,7 +26,7 @@ The wobble is not a sine-wave animation. Each jelly is filled with tetrahedra. P
 
 Keyboard: `Space` pause, `.` single step, `S` slow motion, `R` reset, `C` reset camera, `F` full screen, `H` hide the UI.
 
-The left and right panels set material, shape, color, hardness, elasticity, viscosity, mass, size, damping, plasticity, friction, restitution, opacity and refractive index separately. You can also grab both jellies at once, sync the settings, swap sides, or copy one side to the other.
+The left and right panels set material, shape, color, hardness, elasticity, viscosity, mass, size, damping, plasticity, friction, restitution, opacity and refractive index separately. The color of the cloth and net can be picked under 布の色 in the bottom panel. You can also grab both jellies at once, sync the settings, swap sides, or copy one side to the other.
 
 ## Experiments
 
@@ -210,7 +210,7 @@ npm test           # 69 physics tests
 The browser tests need Playwright's Chromium (`npx playwright install chromium`). Run them while the development server is up.
 
 ```bash
-npm run test:e2e              # 53 checks: input, all modes, phone, no WebGPU, memory
+npm run test:e2e              # 54 checks: input, all modes, phone, no WebGPU, memory
 node scripts/compare.mjs medium 3 floor cloth   # compare CPU and GPU results
 node scripts/solvers.mjs all 2.5                # compare XPBD and NeDO in the same experiments
 node scripts/bench.mjs cpu high floor,cloth     # benchmark (cpu / gpu / nedo)

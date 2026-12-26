@@ -26,7 +26,7 @@
 
 キーボード: `Space` 一時停止、`.` コマ送り、`S` スロー、`R` リセット、`C` 視点リセット、`F` 全画面、`H` UIを隠す。
 
-左右のパネルで、材質・形・色・硬さ・弾性・粘性・質量・サイズ・減衰率・塑性変形率・摩擦・反発・透明度・屈折率を別々に変えられます。「同時につかむ」「設定を同期」「左右を入れ替え」「コピー」は、条件をそろえて比べるための機能です。
+左右のパネルで、材質・形・色・硬さ・弾性・粘性・質量・サイズ・減衰率・塑性変形率・摩擦・反発・透明度・屈折率を別々に変えられます。布とネットの色も、下の操作欄の「布の色」で選べます。「同時につかむ」「設定を同期」「左右を入れ替え」「コピー」は、条件をそろえて比べるための機能です。
 
 ## 実験モード
 
@@ -210,7 +210,7 @@ npm test           # 物理の自動テスト 69件
 実ブラウザの検証には Playwright 用の Chromium が必要です（`npx playwright install chromium`）。開発サーバーを動かした状態で実行します。
 
 ```bash
-npm run test:e2e              # 操作・全モード・スマホ・WebGPUなし・メモリなど 53件
+npm run test:e2e              # 操作・全モード・スマホ・WebGPUなし・メモリなど 54件
 node scripts/compare.mjs medium 3 floor cloth   # CPU版とGPU版の結果を比較
 node scripts/solvers.mjs all 2.5                # XPBDとNeDOを同じ実験で比較
 node scripts/bench.mjs cpu high floor,cloth     # 性能計測（cpu / gpu / nedo）

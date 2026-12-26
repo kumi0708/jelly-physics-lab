@@ -79,6 +79,15 @@ test('左右のパラメータが独立・同期・コピー・入れ替え', as
   await p.click('設定を同期'); await p.slide('.jb', '硬さ', 5); await p.click('左右を入れ替え'); j = await J(); ok(j[0].hardness === 5 && j[1].hardness === 90, '入れ替わらない');
   await p.click('右へコピー →'); j = await J(); ok(j[1].hardness === 5, 'コピーされない');
 });
+test('布の色を選べる / モードや品質を変えても残る', async (p) => {
+  await p.open('mode=cloth&q=low'); await p.sim(1.5); const g = p.page.locator('.dock [aria-label="布の色"]'), hex = () => p.page.evaluate(() => '#' + window.__lab.stage.cloth.tone.base.value.getHexString());
+  // 布が映っている画面中央の平均色
+  const mean = async () => { const b = (await p.page.screenshot({ clip: { x: 560, y: 330, width: 160, height: 60 } })).toString('base64'); return p.page.evaluate(async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 1, 1); return Array.from(x.getImageData(0, 0, 1, 1).data); }, b); };
+  const a = await mean(); await g.locator('[data-c="#4f8fd0"]').click(); await p.page.waitForTimeout(300); const b = await mean(); ok(await hex() === '#4f8fd0' && b[2] - b[0] > a[2] - a[0] + 40, `青くならない ${a} → ${b}`);
+  await g.locator('input[type=color]').fill('#aa33cc'); ok(await hex() === '#aa33cc', '自由な色が反映されない');
+  await p.page.click('button[data-mode="net"]'); await p.sim(0.5); ok(await hex() === '#aa33cc', 'モードを変えると戻った'); await p.page.evaluate(() => window.__lab.setQuality('medium')); await p.sim(0.5); ok(await hex() === '#aa33cc', '品質を変えると戻った');
+  ok(await p.page.locator('.dock [aria-label="布の色"] input').inputValue() === '#aa33cc', '選択欄の表示が違う');
+});
 test('材質プリセット 9 種', async (p) => {
   await p.open('mode=drop&q=low'); const s = p.page.getByLabel('左の材質'), v = await s.locator('option').evaluateAll((o) => o.map((e) => e.value).filter((x) => x !== 'custom')); ok(v.length === 9, `プリセットが ${v.length} 種`);
   for (const k of v) { await s.selectOption(k); await p.sim(0.25); } ok(await p.finite(), 'NaN');

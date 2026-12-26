@@ -1,7 +1,7 @@
 import { MM, type JellyMetrics } from '../physics/metrics';
 import { PRESETS, SHAPES } from '../physics/presets';
 import type { BodyId, JellyParams, PresetId, ShapeId } from '../physics/types';
-import { h, slider, type Slider } from './dom';
+import { h, slider, swatches, type Slider } from './dom';
 
 type NumKey = 'size' | 'mass' | 'hardness' | 'elasticity' | 'viscosity' | 'damping' | 'friction' | 'restitution' | 'opacity' | 'ior' | 'plasticity';
 const pct = (v: number) => String(Math.round(v));
@@ -28,8 +28,7 @@ export class JellyPanel {
   private sl = new Map<NumKey, Slider>();
   private preset: HTMLSelectElement;
   private shape: HTMLSelectElement;
-  private color: HTMLInputElement;
-  private sw: HTMLButtonElement[];
+  private color: ReturnType<typeof swatches>;
   private note: HTMLElement;
   private cells: Record<string, HTMLElement> = {};
   private p: JellyParams;
@@ -41,8 +40,7 @@ export class JellyPanel {
     this.preset = h('select', { 'aria-label': `${side}の材質`, onchange: () => { const k = this.preset.value as PresetId; if (PRESETS[k]) this.commit({ ...this.p, ...PRESETS[k].params, preset: k }, false); } },
       ...(Object.keys(PRESETS) as PresetId[]).map((k) => opt(k, PRESETS[k].label)), opt('custom', 'カスタム'));
     this.shape = h('select', { 'aria-label': `${side}の形`, onchange: () => this.commit({ ...this.p, shape: this.shape.value as ShapeId }, true) }, ...(Object.keys(SHAPES) as ShapeId[]).map((k) => opt(k, SHAPES[k])));
-    this.color = h('input', { type: 'color', 'aria-label': `${side}の色を自由に選ぶ`, oninput: () => this.commit({ ...this.p, color: this.color.value }, false) });
-    this.sw = SWATCH.map((c) => h('button', { type: 'button', class: 'sw', style: `--c:${c}`, 'data-c': c, 'aria-label': `色 ${c}`, onclick: () => this.commit({ ...this.p, color: c }, false) }));
+    this.color = swatches({ colors: SWATCH, value: p.color, name: `${side}の色`, onPick: (c) => this.commit({ ...this.p, color: c }, false) });
     this.note = h('p', { class: 'note' });
     for (const r of ROWS) this.sl.set(r.key, slider({ ...r, value: p[r.key], onInput: (v) => {
       const optical = r.key === 'opacity' || r.key === 'ior' || r.key === 'size';
@@ -55,7 +53,7 @@ export class JellyPanel {
       h('div', { class: 'scroll' },
         h('div', { class: 'pair' }, h('label', {}, h('span', { class: 'lab' }, '材質'), this.preset), h('label', {}, h('span', { class: 'lab' }, '形'), this.shape)),
         this.note,
-        h('div', { class: 'sws' }, ...this.sw, h('label', { class: 'pick', title: '自由に選ぶ' }, this.color)),
+        this.color.el,
         ...rows(false),
         h('details', {}, h('summary', {}, 'くわしい物性と見た目'), ...rows(true)),
         h('div', { class: 'metrics' },
@@ -69,9 +67,8 @@ export class JellyPanel {
 
   set(p: JellyParams): void {
     this.p = p;
-    this.preset.value = p.preset; this.shape.value = p.shape; this.color.value = p.color;
+    this.preset.value = p.preset; this.shape.value = p.shape; this.color.set(p.color);
     this.note.textContent = p.preset === 'custom' ? '手動で調整した物性' : `${PRESETS[p.preset].note}（近似値）`;
-    this.sw.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === p.color)));
     for (const [k, s] of this.sl) s.set(p[k]);
     this.el.style.setProperty('--jc', p.color);
   }
