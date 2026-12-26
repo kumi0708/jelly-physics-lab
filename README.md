@@ -153,7 +153,7 @@ CPUとGPUの比較（1920×1080、60 Hz表示）:
 
 ## 動作環境
 
-- WebGPU対応ブラウザを推奨します。非対応の場合は WebGL 2 とCPU物理に自動で切り替わります。
+- WebGPU対応ブラウザを推奨します。非対応の場合や、WebGPUで何も描けなかった場合は、WebGL 2 とCPU物理に自動で切り替わります。
 - 品質は Low / Medium / High / Ultra / Auto。Auto は、遅い状態が続くと解像度、次に品質を下げます。
 
 <img src="docs/images/mobile.jpg" alt="スマホでの表示" width="260">
@@ -172,9 +172,10 @@ npm test           # 物理の自動テスト 66件
 実ブラウザの検証には Playwright 用の Chromium が必要です（`npx playwright install chromium`）。開発サーバーを動かした状態で実行します。
 
 ```bash
-npm run test:e2e              # 操作・全モード・スマホ・WebGPUなし・メモリなど 31件
+npm run test:e2e              # 操作・全モード・スマホ・WebGPUなし・メモリなど 33件
 node scripts/compare.mjs medium 3 floor cloth   # CPU版とGPU版の結果を比較
 node scripts/bench.mjs cpu high floor,cloth     # 性能計測
+node scripts/webkit.mjs /tmp/wk "" webgl          # iOSと同じWebKitで、初回訪問時の起動を計測
 ```
 
 URLで条件を指定できます: `?mode=cloth&q=high&engine=gpu`、WebGL 2 を強制するには `?webgl`。
@@ -187,4 +188,5 @@ URLで条件を指定できます: `?mode=cloth&q=high&engine=gpu`、WebGL 2 を
 - 布がとても速く動いたとき、ゼリーを部分的にすり抜けることがあります。
 - 細かいひだの中では、布どうしがわずかに重なることがあります。
 - 屈折は画面内の情報を使うため、画面の外にある物は映り込みません。
-- スマホは画面幅とタッチ操作を模した環境で確認しました。実機での速度は測っていません。
+- スマホは iOS 27 のシミュレータ（Safari、WebGL 2）と、画面幅・タッチを模した環境で確認しました。実機での速度は測っていません。
+- 初めて開くときは、端末がシェーダーを変換するため数秒から十数秒かかります。2回目からは短くなります。

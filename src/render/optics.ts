@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { discard } from './discard';
 import { T, type N } from './tsl';
 
+export type Progress = (e: { loaded: number; total: number }) => void;
+
 /**
  * ゼリーの光学処理で共有する描画先。
  * - backdrop: ゼリーを除いた不透明シーン。屈折で参照する
@@ -71,6 +73,14 @@ export class Optics {
     r.setRenderTarget(this.sun); r.render(this.scene, this.sunCam);
     r.setRenderTarget(null); r.setClearColor(col, al);
     this.sunMatrix.value.multiplyMatrices(this.sunCam.projectionMatrix, this.sunCam.matrixWorldInverse);
+  }
+
+  /** 各描画先で使うシェーダーを、画面を止めずに並列で用意する */
+  compile(r: THREE.WebGPURenderer, main: THREE.Scene, cam: THREE.PerspectiveCamera, step: Progress): Promise<unknown> {
+    // compileAsync は最初の await より前に描画対象を集めるので、レイヤーと描画先は呼び出し直後に戻してよい
+    const run = (t: THREE.RenderTarget, s: THREE.Scene, c: THREE.Camera) => { r.setRenderTarget(t); const p = r.compileAsync(s, c as any, null as any, step as any); r.setRenderTarget(null); return p; };
+    cam.layers.disable(1); cam.layers.enable(2); const a = run(this.backdrop, main, cam); cam.layers.enable(1); cam.layers.disable(2);
+    return a.then(() => run(this.thick, this.scene, cam)).then(() => run(this.sun, this.scene, this.sunCam));
   }
 
   dispose(): void { discard(this.scene); this.backdrop.dispose(); this.thick.dispose(); this.sun.dispose(); this.depthMats.forEach((m) => m.dispose()); }

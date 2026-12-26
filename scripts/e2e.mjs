@@ -114,6 +114,16 @@ test('WebGPU なし: WebGL 2 + CPU 物理で動き、GPU 物理と表示しな�
   await p.page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined })); await p.open('mode=cloth&q=low&engine=gpu'); await p.sim(1.5);
   const r = await p.probe(); ok(r.backend === 'WebGL 2' && r.engine === 'cpu-worker', `${r.backend} ${r.engine}`); ok(await p.finite(), 'NaN'); const s = await p.page.locator('.status').innerText(); ok(/CPU物理/.test(s) && !/GPU物理/.test(s), s);
 });
+test('WebGPU で何も描けない端末では WebGL 2 で開き直す', async (p) => {
+  // 送信を捨てて「初期化は成功するが画面は真っ白」の状態を作る
+  await p.page.addInitScript(() => { if (!new URLSearchParams(location.search).has('webgl')) GPUQueue.prototype.submit = () => {}; });
+  await p.page.goto(`${base}?mode=cloth&q=low`); await p.page.waitForURL(/webgl=auto/, { timeout: 15000 }); await p.page.waitForFunction(() => window.__lab?.frames > 5, null, { timeout: 20000 });
+  const r = await p.probe(); ok(r.backend === 'WebGL 2' && r.mode === 'cloth', `${r.backend} ${r.mode}`);
+}, { allow: /WebGL 2 で開き直します/ });
+test('起動画面は最初の絵が出るまで消えない', async (p) => {
+  await p.page.addInitScript(() => { new MutationObserver(() => { if (window.__gone === undefined && document.body && !document.getElementById('boot') && document.getElementById('view')) window.__gone = window.__frames ?? 0; }).observe(document, { childList: true, subtree: true }); const c = GPUQueue.prototype.submit; GPUQueue.prototype.submit = function (a) { window.__frames = (window.__frames ?? 0) + 1; return c.call(this, a); }; });
+  await p.open('mode=floor&q=low'); const g = await p.page.evaluate(() => window.__gone); ok(g > 0, `描画前に消えた ${g}`);
+});
 test('計算装置を実行中に切り替えられる', async (p) => {
   await p.open('mode=cloth&q=low'); await p.sim(0.5); await p.click('共通設定'); const g = p.page.locator('[aria-label="物理の計算装置"]');
   for (const [k, e] of [['gpu', 'gpu'], ['cpu', 'cpu-worker'], ['gpu', 'gpu']]) { await g.locator(`[data-v=${k}]`).click(); await p.page.waitForFunction((x) => window.__lab.probe().engine === x, e, { timeout: 5000 }); await p.sim(0.6); ok(await p.finite(), 'NaN'); }
@@ -132,7 +142,7 @@ const br = await launch(); let fail = 0; const t0 = Date.now();
 await Promise.all(Array.from({ length: par }, async () => {
   for (let c; (c = queue.shift()); ) {
     const ctx = await br.newContext(c.mobile ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 760 } }), page = await ctx.newPage(), log = [], p = new P(page, log), s = Date.now();
-    page.on('console', (m) => { if (/WebGPU is not available, running under WebGL2/.test(m.text())) return; if (m.type() === 'error' || (m.type() === 'warning' && /WebGPU|GPU 物理|validation/i.test(m.text()))) log.push(m.text().slice(0, 300)); }); page.on('pageerror', (e) => log.push(e.message));
+    page.on('console', (m) => { if (c.allow?.test(m.text())) return; if (/WebGPU is not available, running under WebGL2/.test(m.text())) return; if (m.type() === 'error' || (m.type() === 'warning' && /WebGPU|GPU 物理|validation/i.test(m.text()))) log.push(m.text().slice(0, 300)); }); page.on('pageerror', (e) => log.push(e.message));
     try { await c.fn(p); ok(log.length === 0, 'コンソールエラー: ' + log[0]); console.log(`合格  ${c.name} (${((Date.now() - s) / 1000).toFixed(1)}s)${p.note ? ' — ' + p.note : ''}`); }
     catch (e) { fail++; console.log(`失敗  ${c.name}: ${e.message.split('\n')[0]} ${log.slice(0, 2).join(' | ')}`); await page.screenshot({ path: `${OUT}/fail-${cases.indexOf(c)}.png` }).catch(() => {}); }
     await ctx.close();

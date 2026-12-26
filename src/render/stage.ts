@@ -5,10 +5,10 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import type { QualityId } from '../physics/presets';
 import type { World } from '../physics/world';
 import { ClothView } from './clothView';
-import { discard } from './discard';
+import { discard, guardCompile, whenIdle } from './discard';
 import { JellyView } from './jellyView';
 import { buildEnvironment, Lab, LabMaterials } from './lab';
-import { Optics } from './optics';
+import { Optics, type Progress } from './optics';
 import { RENDER_QUALITY, type RenderQuality } from './quality';
 import { RigView } from './rigView';
 import { T } from './tsl';
@@ -66,10 +66,11 @@ export class Stage {
     this.setupPost();
   }
 
+  private pass: any;
   private setupPost(): void {
     this.pipe = new THREE.RenderPipeline(this.renderer);
     const p = T.pass(this.scene, this.camera, { samples: this.q.samples });
-    this.disposables.push(p);
+    this.disposables.push(p); this.pass = p;
     let c = p.getTextureNode();
     if (this.q.dof) { const d = dof(c, p.getViewZNode(), this.focus, T.uniform(4.2), T.uniform(1.6)) as any; this.disposables.push(d); c = d; }
     let out: any = c;
@@ -86,6 +87,20 @@ export class Stage {
     this.jellies.forEach((j, i) => { j.rebuild(w); j.setParams(w.jelly[i]); });
     this.cloth.rebuild(w); this.rig.rebuild(w);
     this.lab.m.benchTint.value = w.exp.id === 'slope' ? 0 : 1;
+  }
+
+  /**
+   * いまの場面に必要なシェーダーを非同期で用意する。
+   * 同期的に描き始めると、初めて開いた端末ではコンパイルの間ずっと画面が固まる (iOS で顕著)。
+   */
+  compile(w: World, onProgress: (ratio: number) => void = () => {}): Promise<void> { return guardCompile(this.compileAll(w, onProgress)); }
+  private async compileAll(w: World, onProgress: (ratio: number) => void): Promise<void> {
+    // 布は後から掛けられるので、外れているときも一緒に用意しておく
+    this.cloth.group.visible = !!w.cloth;
+    let part = 0; const step: Progress = (e) => onProgress(Math.min(1, (part + e.loaded / Math.max(1, e.total)) / 2));
+    await this.optics.compile(this.renderer, this.scene, this.camera, step); part = 1;
+    await this.pass.compileAsync(this.renderer);
+    onProgress(1);
   }
 
   sync(w: World): void { this.jellies.forEach((j) => j.update(w)); this.cloth.update(w); this.rig.update(w); }
@@ -110,7 +125,8 @@ export class Stage {
     this.pipe.render();
   }
 
-  dispose(): void {
+  dispose(): void { whenIdle(() => this.free()); }
+  private free(): void {
     this.pipe.dispose(); this.disposables.forEach((d) => d.dispose?.());
     const mats = new Set<THREE.Material>(), tex = new Set<THREE.Texture>();
     this.scene.traverse((o) => { if ((o as THREE.Mesh).material) mats.add((o as THREE.Mesh).material as THREE.Material); });

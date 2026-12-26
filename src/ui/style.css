@@ -14,7 +14,8 @@ button { cursor: pointer; background: none; border: 0; }
 :focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
 h1, h2 { font-size: inherit; }
 #boot { position: fixed; inset: 0; display: grid; place-items: center; background: #e9e8e2; padding: 24px; }
-#boot div { max-width: 36em; } #boot h1 { font-size: 20px; margin-bottom: 8px; }
+#boot div { max-width: 36em; } #boot h1 { font-size: 20px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.wait { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 6px; opacity: 0; transition: opacity .2s; } .busy .wait { opacity: 1; }
 
 /* 計器盤: 白い塗装板に細い罫線と刻印 */
 .panel { background: color-mix(in srgb, var(--paper) 93%, transparent); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 1px 0 #fff inset, 0 6px 22px rgba(40, 52, 54, .13); }

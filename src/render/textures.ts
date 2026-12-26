@@ -79,12 +79,13 @@ export const outsideTexture = () => shared('outside', drawOutside);
 function drawOutside(): THREE.CanvasTexture {
   const [c, g] = canvas(512, 512), r = rng(23);
   const s = g.createLinearGradient(0, 0, 0, 512); s.addColorStop(0, '#dfeefc'); s.addColorStop(0.55, '#f6fbff'); s.addColorStop(1, '#eaf3df');
-  g.fillStyle = s; g.fillRect(0, 0, 512, 512); g.filter = 'blur(14px)';
+  g.fillStyle = s; g.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 130; i++) {
     const y = 230 + r() * 290, k = r(); g.fillStyle = `hsla(${96 + k * 40},${12 + k * 14}%,${66 + r() * 24}%,.5)`;
     g.beginPath(); g.ellipse(r() * 512, y, 18 + r() * 52, 14 + r() * 38, r() * 3, 0, 7); g.fill();
   }
-  g.filter = 'none';
+  // Safari は Canvas の filter に対応しないので、縮小と拡大を繰り返してぼかす
+  for (const n of [128, 32, 24]) { const [m, q] = canvas(n, n); q.imageSmoothingQuality = 'high'; q.drawImage(c, 0, 0, n, n); g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, 512, 512); }
   return tex(c);
 }
 

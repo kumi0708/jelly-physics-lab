@@ -153,7 +153,7 @@ At this scale **the GPU version is slower**. There are only a few thousand parti
 
 ## Requirements
 
-- A browser with WebGPU is recommended. Without it, the app switches to WebGL 2 with CPU physics.
+- A browser with WebGPU is recommended. Without it, or if WebGPU draws nothing, the app switches to WebGL 2 with CPU physics.
 - Quality can be Low, Medium, High, Ultra or Auto. When frames stay slow, Auto lowers the resolution first and then the quality.
 
 <img src="docs/images/mobile.jpg" alt="Phone layout" width="260">
@@ -172,9 +172,10 @@ npm test           # 66 physics tests
 The browser tests need Playwright's Chromium (`npx playwright install chromium`). Run them while the development server is up.
 
 ```bash
-npm run test:e2e              # 31 checks: input, all modes, phone, no WebGPU, memory
+npm run test:e2e              # 33 checks: input, all modes, phone, no WebGPU, memory
 node scripts/compare.mjs medium 3 floor cloth   # compare CPU and GPU results
 node scripts/bench.mjs cpu high floor,cloth     # benchmark
+node scripts/webkit.mjs /tmp/wk "" webgl          # first-visit startup time in WebKit, the engine used on iOS
 ```
 
 URL options: `?mode=cloth&q=high&engine=gpu`, and `?webgl` to force WebGL 2.
@@ -187,4 +188,5 @@ URL options: `?mode=cloth&q=high&engine=gpu`, and `?webgl` to force WebGL 2.
 - A very fast cloth can partly pass through a jelly.
 - Cloth layers can overlap slightly inside tight folds.
 - Refraction uses on-screen data, so objects outside the view do not appear in it.
-- The phone layout was tested by emulating screen size and touch. Speed on a real phone has not been measured.
+- Phones were tested in the iOS 27 simulator (Safari, WebGL 2) and by emulating screen size and touch. Speed on a real phone has not been measured.
+- The first visit takes from a few seconds to over ten seconds while the device compiles shaders. Later visits are faster.

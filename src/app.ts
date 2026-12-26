@@ -67,6 +67,8 @@ export class App {
   private rebuildTimer = 0;
   private rec: MediaRecorder | null = null;
   frames = 0;
+  /** 最初のコマが一色のままだった (描画に失敗している) */
+  blank = false;
 
   // UI
   private root: HTMLElement;
@@ -87,7 +89,7 @@ export class App {
 
   constructor(root: HTMLElement, public prefEngine: EnginePref) { this.root = root; }
 
-  async start(renderer: THREE.WebGPURenderer, canvas: HTMLCanvasElement, q: QSel): Promise<void> {
+  async start(renderer: THREE.WebGPURenderer, canvas: HTMLCanvasElement, q: QSel, onProgress: (ratio: number) => void): Promise<void> {
     this.renderer = renderer; this.canvas = canvas; this.qSel = q;
     const touch = matchMedia('(pointer: coarse)').matches || innerWidth < 820, gpu = (renderer.backend as any).isWebGPUBackend;
     this.quality = q === 'auto' ? (touch ? 'low' : gpu ? 'high' : 'medium') : q;
@@ -103,6 +105,10 @@ export class App {
     addEventListener('keydown', this.key);
     document.addEventListener('visibilitychange', () => { this.last = 0; });
     this.toast(touch ? 'なぞってつかむ・タップで押す・2本指で視点' : 'ドラッグでつかむ・クリックで押す・右ドラッグで視点', 9000);
+    this.orbit.update(this.stage.camera, 1); this.started = true;
+    await this.prepare(onProgress);
+    // 起動画面を消す前に実際に描いて、絵が出ていることを確かめる
+    await new Promise<void>((ok, ng) => { const f = (t: number) => { try { this.tick(t); if (this.frames < 3) { requestAnimationFrame(f); return; } this.blank = isBlank(canvas); ok(); } catch (e) { ng(e); } }; requestAnimationFrame(f); });
     renderer.setAnimationLoop(this.tick);
   }
 
@@ -159,7 +165,19 @@ export class App {
     clearTimeout(this.rebuildTimer); this.input?.cancelAll();
     this.engine.reset(this.config()); this.afterReset();
   }
-  private afterReset(): void { this.metrics.reset(); this.stage.rebuild(this.engine.world); this.clothT?.set(this.engine.world.clothActive); }
+  private afterReset(): void { this.metrics.reset(); this.stage.rebuild(this.engine.world); this.clothT?.set(this.engine.world.clothActive); if (this.started) void this.prepare(); }
+
+  private started = false;
+  /** 用意中の世代。0 なら描画してよい */
+  private preparing = 0;
+  private prepareGen = 0;
+  /** 場面に必要なシェーダーを用意し終えるまで描画と物理を待たせる。待つ間も画面と操作は固まらない */
+  private async prepare(onProgress?: (ratio: number) => void): Promise<void> {
+    const gen = (this.preparing = ++this.prepareGen), late = window.setTimeout(() => this.root.classList.add('busy'), 250);
+    try { await Promise.race([this.stage.compile(this.engine.world, onProgress), new Promise((r) => setTimeout(r, 45000))]); } catch (e) { console.warn('シェーダーの事前準備に失敗しました:', e); }
+    clearTimeout(late);
+    if (gen === this.preparing) { this.preparing = 0; this.last = 0; this.root.classList.remove('busy'); }
+  }
   private resetSoon(): void { clearTimeout(this.rebuildTimer); this.rebuildTimer = window.setTimeout(() => this.reset(), 160); }
 
   private changeJelly(id: BodyId, p: JellyParams, rebuild: boolean): void {
@@ -276,6 +294,7 @@ export class App {
     const tabs = [['a', '左'], ['b', '右'], ['common', '共通設定'], ['lab', '技術可視化']] as const;
     const tabBtns = tabs.map(([k, t]) => h('button', { type: 'button', class: 'tab', 'data-tab': k, 'aria-pressed': 'false', onclick: () => this.openTab(this.root.dataset.open === k ? '' : k) }, t));
     this.clothT = toggle('布', false, (v) => this.engine.apply({ type: 'cloth', on: v }), '布をかける・外す');
+    this.root.append(h('div', { class: 'wait', role: 'status' }, '装置を準備しています'));
     this.dockExp = h('div', { class: 'exp' });
     const pairTools = h('div', { class: 'pairtools' },
       toggle('同時につかむ', false, (v) => { this.both = v; }, '片方をつかむと、もう片方の同じ位置も一緒に動かします').el,
@@ -340,6 +359,7 @@ export class App {
   }
 
   private tick = (now: number): void => {
+    if (this.preparing) return;
     const real = this.last ? Math.min((now - this.last) / 1000, 0.25) : 1 / 60; this.last = now;
     this.frames++;
     this.fps += (1 / Math.max(real, 1e-3) - this.fps) * 0.06; this.frameMs += (real * 1000 - this.frameMs) * 0.06;
@@ -397,6 +417,15 @@ export class App {
     const e = this.engine, w = e.world;
     return { mode: this.mode, fps: this.fps, frameMs: this.frameMs, physMs: e.physMs, backend: this.stage.backend, engine: e.kind, quality: this.quality, scale: this.scale, t: w.t, sub: w.sub, particles: w.activeParticles, constraints: w.constraintCount, metrics: this.metrics.now, hits: Array.from(e.hits), cloth: w.clothActive, recoveries: e.recoveries, frames: this.frames, gpu: this.gpuName, info: { ...(this.renderer.info.memory as object) } };
   }
+}
+
+/** 描いた直後の Canvas を縮小して読み、色の差がまったく無ければ空とみなす */
+function isBlank(c: HTMLCanvasElement): boolean {
+  try {
+    const t = document.createElement('canvas'); t.width = t.height = 16; const g = t.getContext('2d', { willReadFrequently: true })!; g.drawImage(c, 0, 0, 16, 16);
+    const d = g.getImageData(0, 0, 16, 16).data; let lo = 255, hi = 0; for (let i = 0; i < d.length; i += 4) { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); }
+    return hi - lo < 8;
+  } catch { return false; }
 }
 
 function gpuInfo(r: THREE.WebGPURenderer): string {
