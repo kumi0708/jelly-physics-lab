@@ -1,4 +1,4 @@
-import { CLOTH_GRIP, K, sdf } from '../physics/contacts';
+import { CLOTH_GRIP, JELLY_GRIP, K, sdf } from '../physics/contacts';
 import { SKIN } from '../physics/jellyMesh';
 import { rotate, rotateInv } from '../physics/math';
 import * as S from '../physics/solver';
@@ -106,7 +106,7 @@ export class NedoCpu {
         const load = CONTACT_K * ih2 * m * (pen / CONTACT_R) * Math.min(pen, 0.05), n = out;
         rotateInv(f.quat, x[k] - f.pos[0], x[k + 1] - f.pos[1], x[k + 2] - f.pos[2], loc); rotate(f.pquat, loc[0], loc[1], loc[2], pw);
         const u = [0, 1, 2].map((c) => pw[c] + f.ppos[c] - p[k + c]), un = u[0] * n[0] + u[1] * n[1] + u[2] * n[2], t = u.map((v, c) => v - un * n[c]), tl = Math.hypot(t[0], t[1], t[2]) + 1e-12;
-        const fr = slipForce((gr < 2 ? w.jelly[gr].friction : w.common.clothFriction) * f.friction * load, tl, eps);
+        const fr = slipForce((gr < 2 ? JELLY_GRIP * w.jelly[gr].friction : w.common.clothFriction) * f.friction * load, tl, eps);
         for (let c = 0; c < 3; c++) g[k + c] += -load * n[c] + (fr * t[c]) / tl;
         if (f.dyn >= 0) { const q = plate.get(f.dyn)!; q[0] += load * n[1]; q[1] += (2 * load) / pen; }
       }

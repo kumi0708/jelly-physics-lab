@@ -53,7 +53,8 @@ const FX = 67108864.0;      // 2^26: アトミック加算用の固定小数点
 const SKIN = 0.045;
 const TABLE = 4096u;
 const CELL = 0.3;
-const GRIP = 4.0;           // contacts.ts の CLOTH_GRIP と同じ
+const GRIP = 9.0;           // contacts.ts の CLOTH_GRIP と同じ
+const JELLY_GRIP = 3.0;     // contacts.ts の JELLY_GRIP と同じ
 const PUSH = 8u;            // stats 内の接触法線の開始位置
 const G_CLOTH = 2u;
 const G_PLATE = 4u;
@@ -376,7 +377,7 @@ fn sdf(f: Frame, fp: vec3f, x: vec3f) -> vec4f {
     let dn = min(-C, 0.05); hit = true;
     let surf = x - rot(f.pquat, rotInv(f.quat, x - fp)) - pp;
     let r = x - p0 - surf; let tv = r - dot(r, n) * n; let tl = length(tv);
-    var mu = P.cloth.x; if (gr < 2u) { mu = P.bodies[gr * 3u + 1u].x; }
+    var mu = P.cloth.x; if (gr < 2u) { mu = JELLY_GRIP * P.bodies[gr * 3u + 1u].x; }
     var fr = 0.0; if (tl > 1e-9) { fr = min(1.0, dn * mu * f.half.w / tl); }
     var share = 1.0;
     if (pi > 0u && abs(n.y) > 0.5) { let wp = rest[pi - 1u].w; share = rest[i].w / (rest[i].w + wp); push3(pi - 1u, vec3f(0.0, -n.y * dn * (1.0 - share), 0.0)); }

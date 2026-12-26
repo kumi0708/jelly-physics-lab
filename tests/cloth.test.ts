@@ -26,6 +26,15 @@ describe('布とゼリーの双方向干渉', () => {
     expect(x0 - com(w, 0)[0]).toBeGreaterThan(0.05);
   });
 
+  it('ゼリーをゆらしても、上の布はずれない', () => {
+    const w = run(make('cloth'), 1.5), c = w.cloth!, on: [number, 0 | 1][] = [];
+    for (const b of [0, 1] as const) { const m = com(w, b); for (let i = 0; i < c.count; i++) { const k = (i + w.clothOffset) * 3; if (Math.hypot(w.x[k] - m[0], w.x[k + 2] - m[2]) < 0.3) on.push([k, b]); } }
+    const rel = () => { const m = [com(w, 0), com(w, 1)]; return on.map(([k, b]) => [w.x[k] - m[b][0], w.x[k + 2] - m[b][2]]); };
+    const a = rel(); w.apply({ type: 'action', name: 'shake' }); run(w, 1.5); const z = rel();
+    expect(on.length).toBeGreaterThan(10);
+    expect(a.reduce((s, q, i) => s + Math.hypot(q[0] - z[i][0], q[1] - z[i][1]), 0) / on.length).toBeLessThan(0.05);
+  });
+
   it('布越しに押すとゼリーがへこむ', () => {
     const w = run(make('cloth', { a: soft }), 2), y0 = extentY(w, 0);
     const [x, , z] = com(w, 0);

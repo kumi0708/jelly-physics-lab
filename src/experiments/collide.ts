@@ -14,7 +14,7 @@ export const collide: Experiment = {
   camera: { pos: [0, 2.5, 4.9], target: [0, 0.35, 0] },
   build(w) {
     w.addTable();
-    w.addFrame({ id: 'tray', kind: 'box', pos: [0, -0.44, 0], half: [2.95, 0.5, 1.45], round: 0.03, friction: 0.05, visual: 'tray' });
+    w.addFrame({ id: 'tray', kind: 'box', pos: [0, -0.44, 0], half: [2.95, 0.5, 1.45], round: 0.03, friction: 0.017, visual: 'tray' });
     const o = w.param('offset') / 2, a = (w.param('angle') * Math.PI) / 180;
     const x = 2.0, y = 0.06;
     // 斜め衝突でも原点付近で出会うよう、開始位置を進行方向の後ろへずらす

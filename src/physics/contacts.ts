@@ -17,7 +17,9 @@ import type { Frame, World } from './world';
 export const K = 12;
 const MARGIN = 0.07;
 /** 布とゼリーの間の付着を表す摩擦の倍率 */
-export const CLOTH_GRIP = 4;
+export const CLOTH_GRIP = 9;
+/** ゼリーと台や治具の間の倍率。湿ったゼリーは皿に吸い付くので、乾いた固体どうしより滑りにくい */
+export const JELLY_GRIP = 3;
 
 /** 接触数の添字 */
 export const HIT = { AB: 0, A_SOLID: 1, B_SOLID: 2, A_CLOTH: 3, B_CLOTH: 4, CLOTH_SOLID: 5, SELF: 6 } as const;
@@ -332,7 +334,7 @@ export class ContactSolver {
       const sx = X - pw[0] - f.ppos[0], sy = Y - pw[1] - f.ppos[1], sz = Z - pw[2] - f.ppos[2];
       const rx = X - p[k] - sx, ry = Y - p[k + 1] - sy, rz = Z - p[k + 2] - sz, rn = rx * nx + ry * ny + rz * nz;
       const tx = rx - rn * nx, ty = ry - rn * ny, tz = rz - rn * nz, tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
-      const mu = (g < 2 ? w.jelly[g].friction : w.cfg.common.clothFriction) * f.friction;
+      const mu = (g < 2 ? JELLY_GRIP * w.jelly[g].friction : w.cfg.common.clothFriction) * f.friction;
       const fr = tl > 1e-9 ? Math.min(1, (dn * mu) / tl) : 0;
       let share = 1;
       if (f.dyn >= 0 && Math.abs(ny) > 0.5) {

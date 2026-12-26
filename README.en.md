@@ -116,7 +116,7 @@ $$
 C=\tfrac12\Big[\bar{\mathbf{n}}\cdot(\mathbf{x}-\bar{\mathbf{p}})+\sum_k b_k\thinspace \mathbf{n}_k\cdot(\mathbf{x}-\mathbf{x}_k)\Big]-h
 $$
 
-Each correction goes to **both** the cloth particle and the jelly surface points, split by mass. The cloth's weight therefore squashes the jelly, and pulling the cloth moves the jelly. Coulomb friction, cloth self-collision, jelly–jelly contact and jelly self-collision are solved in the same stage. Neighbors come from a spatial hash.
+Each correction goes to **both** the cloth particle and the jelly surface points, split by mass. The cloth's weight therefore squashes the jelly, and pulling the cloth moves the jelly. Coulomb friction, cloth self-collision, jelly–jelly contact and jelly self-collision are solved in the same stage. Wet jelly clings to plates and cloth, so the friction coefficient is multiplied by 3 between jelly and table and by 9 between jelly and cloth. These factors are tuned by eye, not measured. Neighbors come from a spatial hash.
 
 ### GPU solver
 

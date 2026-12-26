@@ -170,7 +170,7 @@ fn slipForce(load: f32, tl: f32) -> f32 { let r = min(tl / (N.k.z * P.h), 1.0); 
     let s = sdf(f, fp, x); let pen = N.k.y - s.w + rad; if (pen <= 0.0) { continue; }
     let load = N.k.x * mh * (pen / N.k.y) * min(pen, 0.05);
     let u = rot(f.pquat, rotInv(f.quat, x - fp)) + pp - prev[i].xyz; let t = u - dot(u, s.xyz) * s.xyz; let tl = length(t) + 1e-9;
-    var mu = P.cloth.x; if (gr < 2u) { mu = P.bodies[gr * 3u + 1u].x; }
+    var mu = P.cloth.x; if (gr < 2u) { mu = JELLY_GRIP * P.bodies[gr * 3u + 1u].x; }
     g += t * (slipForce(mu * f.half.w * load, tl) / tl) - load * s.xyz;
     if (pi > 0u) { addPlate(pi - 1u, load * s.y, 2.0 * load / pen); }
   }

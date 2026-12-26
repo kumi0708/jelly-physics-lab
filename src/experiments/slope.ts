@@ -24,8 +24,9 @@ export const slope: Experiment = {
     const rate = 0.28 * smooth((w.t - 0.5) / 0.4);
     w.state.ang = cur + Math.max(-rate * h, Math.min(rate * h, target - cur));
     const a = w.state.ang, r = w.frame('ramp'), s = w.frame('stopper');
-    r.friction = [0.18, 0.75, 1.5][w.param('grip')];
-    s.friction = 0.3;
+    // 滑り出しを見る実験なので、台はほかの実験の台より滑りやすい板にする
+    r.friction = [0.06, 0.25, 0.5][w.param('grip')];
+    s.friction = 0.1;
     // 手前の端を支点にして奥が持ち上がる
     const y0 = 0.16, L = 1.75;
     r.quat = quatAxis(1, 0, 0, a);
