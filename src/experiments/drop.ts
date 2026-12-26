@@ -15,12 +15,12 @@ export const drop: Experiment = {
   build(w) {
     w.addTable();
     for (const b of [0, 1] as const) {
-      const p: [number, number, number] = [b ? 0.98 : -0.98, w.param(b ? 'hb' : 'ha'), 0];
+      const p: [number, number, number] = [w.sideX(b), w.param(b ? 'hb' : 'ha'), 0];
       w.placeJelly(b, p);
       const f = w.addFrame({ id: `hold${b}`, kind: 'anchor', pos: [p[0], p[1] + 0.4, 0] });
       w.attachNodes({ body: b, nodes: 'all', frame: f, k: 1e4 });
     }
-    w.setCloth({ kind: 'sheet', width: 3.7, depth: 2.7, spacing: w.cfg.mesh.clothSpacing, holeSize: 0, center: [0, 1.3, 0], framed: false }, false);
+    w.setSheet(1.3, false);
   },
   update(w) {
     for (const b of [0, 1]) {

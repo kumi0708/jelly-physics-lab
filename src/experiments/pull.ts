@@ -15,7 +15,7 @@ export const pull: Experiment = {
     w.addTable();
     const base = w.addFrame({ id: 'base', kind: 'box', pos: [0, 0.08, 0], half: [1.9, 0.08, 0.9], round: 0.03, visual: 'base' });
     for (const b of [0, 1] as const) {
-      const x = b ? 0.95 : -0.95, s = w.jelly[b].size, top = 0.16 + w.bodies[b].topo.height * s;
+      const x = w.sideX(b), s = w.jelly[b].size, top = 0.16 + w.bodies[b].topo.height * s;
       w.placeJelly(b, [x, 0.16, 0]);
       w.attachNodes({ body: b, nodes: 'bottomCap', frame: base, k: 3e4 });
       const f = w.addFrame({ id: `clamp${b}`, kind: 'cyl', pos: [x, top + 0.02, 0], half: [0.4 * s, 0.035, 0], round: 0.02, collide: false, mask: 3, dyn: -2, mass: 0.12, drag: 5, yMin: 0.3, yMax: 2.75, visual: 'clamp' });

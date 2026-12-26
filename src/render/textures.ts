@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { HALF_GAP } from '../physics/presets';
 
 /** 画像ファイルを使わず、すべて Canvas で描くプロシージャルテクスチャ */
 function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -39,10 +40,11 @@ function drawBench(): THREE.CanvasTexture {
     if (i % 5 === 0) g.fillText(String(Math.abs(i) * 8), X(i * 0.1), Y(1.62));
   }
   // 左右の置き位置
-  for (const [x, col, name] of [[-0.95, '#d9641a', 'A'], [0.95, '#1f74d6', 'B']] as const) {
+  const R = HALF_GAP - 0.1;
+  for (const [x, col, name] of [[-HALF_GAP, '#d9641a', 'A'], [HALF_GAP, '#1f74d6', 'B']] as const) {
     g.strokeStyle = col; g.lineWidth = 4; g.globalAlpha = 0.75;
-    g.beginPath(); g.arc(X(x), Y(0), 0.8 * S, 0, 7); g.stroke();
-    for (let k = 0; k < 72; k++) { const a = (k / 72) * Math.PI * 2, l = k % 6 ? 0.03 : 0.07; g.beginPath(); g.moveTo(X(x + Math.cos(a) * 0.8), Y(Math.sin(a) * 0.8)); g.lineTo(X(x + Math.cos(a) * (0.8 + l)), Y(Math.sin(a) * (0.8 + l))); g.stroke(); }
+    g.beginPath(); g.arc(X(x), Y(0), R * S, 0, 7); g.stroke();
+    for (let k = 0; k < 72; k++) { const a = (k / 72) * Math.PI * 2, l = k % 6 ? 0.03 : 0.07; g.beginPath(); g.moveTo(X(x + Math.cos(a) * R), Y(Math.sin(a) * R)); g.lineTo(X(x + Math.cos(a) * (R + l)), Y(Math.sin(a) * (R + l))); g.stroke(); }
     g.globalAlpha = 1; g.fillStyle = col; g.font = `700 ${S * 0.17}px ui-sans-serif, "Helvetica Neue", sans-serif`; g.fillText(name, X(x), Y(1.22));
   }
   return tex(c);

@@ -14,7 +14,7 @@ export const slope: Experiment = {
     const f = w.addFrame({ id: 'ramp', kind: 'box', pos: [0, 0.4, 0], half: [1.9, 0.06, 1.75], round: 0.02, visual: 'ramp' });
     w.frames[f].quat = quatAxis(1, 0, 0, 0);
     w.addFrame({ id: 'stopper', kind: 'box', pos: [0, 0.55, 1.7], half: [1.9, 0.2, 0.05], round: 0.02, visual: 'stopper' });
-    w.placeJelly(0, [-0.92, 0.47, -0.9]); w.placeJelly(1, [0.92, 0.47, -0.9]);
+    w.placeJelly(0, [w.sideX(0), 0.47, -0.9]); w.placeJelly(1, [w.sideX(1), 0.47, -0.9]);
     w.state.ang = 0;
   },
   update(w, h) {

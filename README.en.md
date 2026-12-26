@@ -169,6 +169,8 @@ Rendering headroom (1920×1080, no vsync, CPU physics):
 | Medium | 854 / 2,054 | 2.2 / 8.9 ms | 297 / 300 FPS |
 | High | 1,456 / 3,306 | 5.4 / 15.5 ms | 167 / 169 FPS |
 
+Cloth figures were measured before the cloth was enlarged (1,157 / 2,054 / 3,306 particles). With cloth, the app now uses 1,380 at Low, 2,418 at Medium and 3,343 at High. The same applies to the tables below.
+
 CPU against GPU (1920×1080, 60 Hz):
 
 | Condition | CPU physics (Worker) | GPU physics |

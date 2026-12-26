@@ -19,7 +19,7 @@ describe('布とゼリーの双方向干渉', () => {
   it('布を引っ張るとゼリーも動く', () => {
     const w = run(make('cloth', { a: { friction: 1.2 }, b: { friction: 1.2 }, common: { clothFriction: 1.2 } }), 1.6);
     const x0 = com(w, 0)[0], c = w.cloth!;
-    const ids = c.border.filter((i) => c.rest[i * 3] < -1.9).map((i) => i + w.clothOffset);
+    const ids = c.border.filter((i) => c.rest[i * 3] < -c.spec.width / 2 + 0.05).map((i) => i + w.clothOffset);
     const p = [0, 0, 0]; ids.forEach((i) => { for (let k = 0; k < 3; k++) p[k] += w.x[i * 3 + k] / ids.length; });
     w.apply({ type: 'grab', slot: 0, particles: ids, x: p[0], y: p[1], z: p[2] });
     for (let i = 0; i < 60; i++) { w.apply({ type: 'moveGrab', slot: 0, x: p[0] - i * 0.03, y: p[1] + 0.25, z: p[2] }); run(w, 1 / 60); }
@@ -29,7 +29,9 @@ describe('布とゼリーの双方向干渉', () => {
   it('布越しに押すとゼリーがへこむ', () => {
     const w = run(make('cloth', { a: soft }), 2), y0 = extentY(w, 0);
     const [x, , z] = com(w, 0);
-    w.apply({ type: 'poke', slot: 0, x, y: 0.92, z, dx: 0, dy: -1, dz: 0 });
+    // アプリと同じく、指の真下にある布の表面を押す
+    let y = 0; for (let i = 0; i < w.cloth!.count; i++) { const k = (i + w.clothOffset) * 3; if (Math.hypot(w.x[k] - x, w.x[k + 2] - z) < 0.15) y = Math.max(y, w.x[k + 1]); }
+    w.apply({ type: 'poke', slot: 0, x, y, z, dx: 0, dy: -1, dz: 0 });
     let lo = y0; for (let i = 0; i < 20; i++) { run(w, 1 / 60); const b = w.bodies[0]; const top = b.topo.topCap.map((k) => w.x[(b.offset + k) * 3 + 1]); lo = Math.min(lo, Math.min(...top)); }
     expect(lo).toBeLessThan(y0 - 0.03);
     expect(finite(w)).toBe(true);

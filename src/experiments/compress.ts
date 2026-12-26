@@ -15,9 +15,9 @@ export const compress: Experiment = {
     w.addTable();
     w.addFrame({ id: 'base', kind: 'box', pos: [0, 0.12, 0], half: [1.95, 0.05, 0.95], round: 0.02, visual: 'glass', friction: 1 });
     for (const b of [0, 1] as const) {
-      const x = b ? 0.98 : -0.98;
+      const x = w.sideX(b, 0.8), r = Math.abs(x) - 0.03;
       w.placeJelly(b, [x, 0.17, 0]);
-      w.addFrame({ id: `press${b}`, kind: 'box', pos: [x, 1.9, 0], half: [0.88, 0.045, 0.88], round: 0.02, friction: 0.9, restitution: 0, mask: 3, dyn: -2, mass: 0.2, drag: 5, yMin: 0.36, yMax: 1.9, visual: 'press' });
+      w.addFrame({ id: `press${b}`, kind: 'box', pos: [x, 1.9, 0], half: [r, 0.045, 0.88], round: 0.02, friction: 0.9, restitution: 0, mask: 3, dyn: -2, mass: 0.2, drag: 5, yMin: 0.36, yMax: 1.9, visual: 'press' });
     }
     w.state.start = 0.7;
   },

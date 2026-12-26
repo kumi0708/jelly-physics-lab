@@ -69,11 +69,16 @@ export function defaultCommon(): CommonParams {
   };
 }
 
+/** 左右のゼリーの中心の、実験台の中央からの距離。台の目印もこの位置に描く */
+export const HALF_GAP = 0.75;
+/** ゼリーにかぶせる布の大きさ */
+export const SHEET = { width: 5.2, depth: 3.8 };
+
 export type QualityId = 'low' | 'medium' | 'high' | 'ultra';
 
 export const MESH_QUALITY: Record<QualityId, MeshQuality> = {
-  low: { rings: 3, layers: 5, clothSpacing: 0.13, substeps: 7 },
-  medium: { rings: 4, layers: 6, clothSpacing: 0.1, substeps: 8 },
-  high: { rings: 5, layers: 7, clothSpacing: 0.08, substeps: 10 },
-  ultra: { rings: 6, layers: 9, clothSpacing: 0.074, substeps: 10 },
+  low: { rings: 3, layers: 5, clothSpacing: 0.15, substeps: 7 },
+  medium: { rings: 4, layers: 6, clothSpacing: 0.115, substeps: 8 },
+  high: { rings: 5, layers: 7, clothSpacing: 0.105, substeps: 10 },
+  ultra: { rings: 6, layers: 9, clothSpacing: 0.095, substeps: 10 },
 };

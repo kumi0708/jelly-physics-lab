@@ -6,7 +6,7 @@ export const hang: Experiment = {
   hint: 'ひもで吊り、自重による伸びと振り子の揺れ、左右の衝突を観察します。',
   params: [
     { key: 'rope', label: 'ひもの長さ', min: 0.3, max: 1.0, step: 0.05, default: 0.6, rebuild: true },
-    { key: 'gap', label: '左右の間隔', min: 1.4, max: 2.4, step: 0.05, default: 1.8, rebuild: true },
+    { key: 'gap', label: '左右の間隔', min: 1.3, max: 2.4, step: 0.05, default: 1.5, rebuild: true },
   ],
   actions: [{ id: 'swing', label: '左右から振る', primary: true }, { id: 'shake', label: 'ゆらす' }],
   commons: ['gravity'], clothToggle: false,
@@ -16,7 +16,7 @@ export const hang: Experiment = {
     const top = 2.72, len = w.param('rope'), g = w.param('gap') / 2;
     const rod = w.addFrame({ id: 'rod', kind: 'capsule', pos: [0, top, 0], half: [1.75, 0, 0], round: 0.035, visual: 'rod', friction: 0.4 });
     for (const b of [0, 1] as const) {
-      const x = b ? g : -g, hgt = w.bodies[b].topo.height * w.jelly[b].size;
+      const x = w.sideX(b, g), hgt = w.bodies[b].topo.height * w.jelly[b].size;
       const y = top - len - hgt - 0.05;
       w.placeJelly(b, [x, y, 0]);
       w.addRope({ body: b, frame: rod, from: [x, top, 0], to: [x, y + hgt + 0.03, 0], segs: 8 });

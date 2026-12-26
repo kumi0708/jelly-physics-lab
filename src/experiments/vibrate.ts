@@ -11,8 +11,8 @@ export const vibrate: Experiment = {
   build(w) {
     w.addTable();
     w.addFrame({ id: 'shaker', kind: 'box', pos: [0, 0.2, 0], half: [2.0, 0.06, 1.0], round: 0.03, friction: 5, visual: 'shaker' });
-    w.placeJelly(0, [-0.95, 0.27, 0]); w.placeJelly(1, [0.95, 0.27, 0]);
-    w.setCloth({ kind: 'sheet', width: 3.4, depth: 2.4, spacing: w.cfg.mesh.clothSpacing, holeSize: 0, center: [0, 1.5, 0], framed: false }, false);
+    w.placeJelly(0, [w.sideX(0), 0.27, 0]); w.placeJelly(1, [w.sideX(1), 0.27, 0]);
+    w.setSheet(1.5, false);
     w.state.start = 0.6; w.state.phase = 0; w.state.on = 0;
   },
   update(w, h) {

@@ -7,7 +7,7 @@ export const rotate: Experiment = {
   hint: '回転台の速さが少しずつ上がります。外へ傾き、摩擦が負けた側から滑り出します。',
   params: [
     { key: 'rpm', label: '回転数', min: 0, max: 90, step: 1, default: 24, unit: ' rpm' },
-    { key: 'radius', label: '中心からの距離', min: 0.75, max: 1.3, step: 0.05, default: 0.95, rebuild: true },
+    { key: 'radius', label: '中心からの距離', min: 0.7, max: 1.3, step: 0.05, default: 0.8, rebuild: true },
   ],
   actions: [{ id: 'restart', label: '最初から回す', primary: true }, { id: 'brake', label: '急停止' }],
   commons: ['gravity'], clothToggle: true,
@@ -16,8 +16,8 @@ export const rotate: Experiment = {
     w.addTable();
     w.addFrame({ id: 'turn', kind: 'cyl', pos: [0, 0.14, 0], half: [2.05, 0.06, 0], round: 0.02, friction: 1.8, visual: 'turntable' });
     const r = w.param('radius');
-    w.placeJelly(0, [-r, 0.2, 0]); w.placeJelly(1, [r, 0.2, 0]);
-    w.setCloth({ kind: 'sheet', width: 3.5, depth: 2.6, spacing: w.cfg.mesh.clothSpacing, holeSize: 0, center: [0, 1.4, 0], framed: false }, false);
+    w.placeJelly(0, [w.sideX(0, r), 0.2, 0]); w.placeJelly(1, [w.sideX(1, r), 0.2, 0]);
+    w.setSheet(1.4, false);
     w.state.ang = 0; w.state.om = 0; w.state.brake = 0;
   },
   update(w, h) {

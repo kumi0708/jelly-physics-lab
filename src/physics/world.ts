@@ -5,6 +5,7 @@ import { ContactSolver, surfaceNeighbors } from './contacts';
 import { buildJellyTopology, SKIN, type JellyTopology } from './jellyMesh';
 import { greedyColor, quatAxis, rotate, smooth, type Quat, type Vec3 } from './math';
 import * as S from './solver';
+import { HALF_GAP, SHEET } from './presets';
 import {
   GROUP_CLOTH, GROUP_PLATE, GROUP_ROPE,
   type BodyId, type Command, type CommonParams, type JellyParams, type WorldConfig,
@@ -179,6 +180,13 @@ export class World {
   addTable(): void {
     this.addFrame({ id: 'table', kind: 'box', pos: [0, -1, 0], half: [5, 1, 3], visual: 'none' });
   }
+  /** 左右の置き位置の x。大きいサイズを選んだときは、最初から重ならないよう間を広げる */
+  sideX(b: number, half = HALF_GAP): number {
+    const x = Math.max(half, 0.3 * (this.jelly[0].size + this.jelly[1].size) + 0.05);
+    return b ? x : -x;
+  }
+  /** 2 個を同時に覆う布 */
+  setSheet(y: number, active: boolean): void { this.setCloth({ kind: 'sheet', ...SHEET, spacing: this.cfg.mesh.clothSpacing, holeSize: 0, center: [0, y, 0], framed: false }, active); }
   placeJelly(b: BodyId, pos: Vec3, vel: Vec3 = [0, 0, 0]): void {
     this.bodies[b].spawn = pos; this.bodies[b].velocity = vel;
   }
@@ -193,7 +201,7 @@ export class World {
     for (const b of [0, 1] as BodyId[]) {
       const topo = buildJellyTopology(this.jelly[b].shape, mesh.rings, mesh.layers);
       this.bodies.push({
-        topo, offset: 0, count: topo.nodeCount, spawn: [b ? 0.95 : -0.95, 0, 0], velocity: [0, 0, 0],
+        topo, offset: 0, count: topo.nodeCount, spawn: [this.sideX(b), 0, 0], velocity: [0, 0, 0],
         surface: new Int32Array(0), surfTris: new Uint32Array(0), surfNbr: new Int32Array(0), clusters: [], smAlpha: 0, bulkInv: 0, size: this.jelly[b].size, rigidDamp: 0,
       });
     }
