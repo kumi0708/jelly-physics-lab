@@ -204,7 +204,7 @@ Node.js 22 以降が必要です。
 npm install
 npm run dev        # 開発サーバー
 npm run build      # 型検査と本番ビルド (dist/)
-npm test           # 物理の自動テスト 69件
+npm test           # 物理の自動テスト 72件
 ```
 
 実ブラウザの検証には Playwright 用の Chromium が必要です（`npx playwright install chromium`）。開発サーバーを動かした状態で実行します。

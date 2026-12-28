@@ -204,7 +204,7 @@ Node.js 22 or later is required.
 npm install
 npm run dev        # development server
 npm run build      # type check and production build (dist/)
-npm test           # 69 physics tests
+npm test           # 72 physics tests
 ```
 
 The browser tests need Playwright's Chromium (`npx playwright install chromium`). Run them while the development server is up.
